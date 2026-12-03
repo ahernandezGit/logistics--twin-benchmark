@@ -22,6 +22,8 @@ export interface WarehouseLayout {
   floorWidth: number;
   floorDepth: number;
   camera: CameraDescriptor;
+  rackBoxes: Bounds3[];
+  aisleZPositions: number[];
 }
 
 const BAYS_PER_ROW = 20;
@@ -39,8 +41,8 @@ export function generateWarehouseLayout(opts: WarehouseLayoutOptions): Warehouse
   const rackCount = Math.max(1, Math.floor(opts.rackCount));
   const rng = createRng(opts.seed);
 
-  // First pass: assign variants and compute slot counts deterministically
   const rackEntries: { variantIndex: number; x: number; z: number; rotY: number }[] = [];
+  const rackBoxes: Bounds3[] = [];
   const rackCounts: Record<'rack-a' | 'rack-b' | 'rack-c' | 'rack-d', number> = {
     'rack-a': 0,
     'rack-b': 0,
@@ -86,10 +88,19 @@ export function generateWarehouseLayout(opts: WarehouseLayoutOptions): Warehouse
     const halfW = variant.bayWidth * 0.5;
     const halfD = variant.depth * 0.5;
     const rackH = variant.levels * variant.levelHeight;
-    if (x - halfW < minX) minX = x - halfW;
-    if (x + halfW > maxX) maxX = x + halfW;
-    if (z - halfD < minZ) minZ = z - halfD;
-    if (z + halfD > maxZ) maxZ = z + halfD;
+    const rx0 = x - halfW;
+    const rx1 = x + halfW;
+    const rz0 = z - halfD;
+    const rz1 = z + halfD;
+    rackBoxes.push({
+      min: [rx0, 0, rz0],
+      max: [rx1, rackH, rz1],
+    });
+
+    if (rx0 < minX) minX = rx0;
+    if (rx1 > maxX) maxX = rx1;
+    if (rz0 < minZ) minZ = rz0;
+    if (rz1 > maxZ) maxZ = rz1;
     if (rackH > maxY) maxY = rackH;
 
     // 2 pallet slots per level; level 0 sits on floor y = 0
@@ -103,6 +114,16 @@ export function generateWarehouseLayout(opts: WarehouseLayoutOptions): Warehouse
       }
     }
   }
+
+  const totalRows = Math.ceil(rackCount / BAYS_PER_ROW);
+  const totalPairs = Math.ceil(totalRows / 2);
+  const aisleZPositions: number[] = [minZ - 2.2];
+  for (let p = 0; p < totalPairs - 1; p++) {
+    // Center of the 3.5m aisle between pair p and pair p + 1
+    const pairEndZ = p * pairPitchZ + BAY_DEPTH_Z * 1.5 + BACK_TO_BACK_GAP_Z;
+    aisleZPositions.push(pairEndZ + AISLE_WIDTH_Z * 0.5);
+  }
+  aisleZPositions.push(maxZ + 2.2);
 
   const countsByMesh: Record<WarehouseMeshId, number> = {
     'rack-a': rackCounts['rack-a'],
@@ -191,5 +212,7 @@ export function generateWarehouseLayout(opts: WarehouseLayoutOptions): Warehouse
     floorWidth,
     floorDepth,
     camera,
+    rackBoxes,
+    aisleZPositions,
   };
 }

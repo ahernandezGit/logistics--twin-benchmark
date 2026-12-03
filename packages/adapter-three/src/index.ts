@@ -12,8 +12,11 @@ import type {
   MeshSource,
   SceneDescription,
   SceneMode,
+  ShaderMode,
+  SimulationState,
   TextureSource,
 } from '@ltb/core';
+import { ThreeFloodPass } from './flood-pass.js';
 
 const IDENTITY_MATRIX = new THREE.Matrix4();
 
@@ -55,9 +58,20 @@ export class ThreeAdapter implements EngineAdapter {
   private camera: THREE.PerspectiveCamera | null = null;
   private width = 1600;
   private height = 900;
+  private backend: Backend = 'webgpu';
+  private shaderMode: ShaderMode = 'idiomatic';
+  private mode: SceneMode = 'baseline';
+  private timestampQueryEnabled = false;
   private geometries: THREE.BufferGeometry[] = [];
   private materials: THREE.Material[] = [];
   private textures: THREE.Texture[] = [];
+  private forkliftMesh: THREE.InstancedMesh | null = null;
+  private floodPass: ThreeFloodPass | null = null;
+  private lastGpuComputeMs = Number.NaN;
+  private lastGpuRenderMs = Number.NaN;
+  private computeTimestampPending = false;
+  private renderTimestampPending = false;
+  private disposed = false;
 
   async init(
     canvas: HTMLCanvasElement,
@@ -65,11 +79,19 @@ export class ThreeAdapter implements EngineAdapter {
   ): Promise<AdapterCapabilities> {
     this.width = opts.width;
     this.height = opts.height;
+    this.backend = opts.backend;
+    this.shaderMode = opts.shaderMode;
+    this.disposed = false;
+    this.lastGpuComputeMs = Number.NaN;
+    this.lastGpuRenderMs = Number.NaN;
+    this.computeTimestampPending = false;
+    this.renderTimestampPending = false;
 
     const renderer = new THREE.WebGPURenderer({
       canvas,
       antialias: false,
       forceWebGL: opts.backend === 'webgl2',
+      trackTimestamp: opts.backend === 'webgpu',
     });
 
     await renderer.init();
@@ -81,7 +103,14 @@ export class ThreeAdapter implements EngineAdapter {
 
     this.renderer = renderer;
 
-    const timestampQuery = await detectTimestampQuery(opts.backend);
+    const backendTrackTimestamp = Boolean(
+      (renderer.backend as { trackTimestamp?: boolean } | undefined)?.trackTimestamp,
+    );
+    const timestampQuery =
+      opts.backend === 'webgpu' &&
+      (backendTrackTimestamp || (await detectTimestampQuery(opts.backend)));
+    this.timestampQueryEnabled = timestampQuery;
+
     return {
       backend: opts.backend,
       timestampQuery,
@@ -272,6 +301,35 @@ export class ThreeAdapter implements EngineAdapter {
       scene.add(instanced);
     }
 
+    this.forkliftMesh = null;
+    for (const batch of sceneDesc.dynamicBatches ?? []) {
+      const geom = geometryMap.get(batch.meshId);
+      const mat = materialMap.get(batch.materialId);
+      if (!geom || !mat) {
+        throw new Error(`Missing geometry or material for dynamic batch "${batch.meshId}"`);
+      }
+
+      const instanced = new THREE.InstancedMesh(geom, mat, batch.count);
+      instanced.instanceMatrix.array.set(batch.matrices);
+      instanced.instanceMatrix.needsUpdate = true;
+      instanced.frustumCulled = false;
+      instanced.matrixAutoUpdate = false;
+      instanced.updateMatrix();
+      scene.add(instanced);
+      if (batch.meshId === 'forklift' || !this.forkliftMesh) {
+        this.forkliftMesh = instanced;
+      }
+    }
+
+    this.floodPass?.dispose();
+    this.floodPass = null;
+    if (sceneDesc.flood && this.backend === 'webgpu') {
+      const floodPass = new ThreeFloodPass(sceneDesc.flood, this.shaderMode);
+      floodPass.mesh.visible = this.mode === 'flood-stress';
+      scene.add(floodPass.mesh);
+      this.floodPass = floodPass;
+    }
+
     scene.updateMatrixWorld(true);
     scene.matrixWorldAutoUpdate = false;
 
@@ -279,6 +337,9 @@ export class ThreeAdapter implements EngineAdapter {
 
     const compileStart = performance.now();
     await this.renderer.compileAsync(scene, camera);
+    if (this.floodPass) {
+      await this.floodPass.compileAsync(this.renderer);
+    }
     const compileMs = performance.now() - compileStart;
 
     this.scene = scene;
@@ -323,25 +384,102 @@ export class ThreeAdapter implements EngineAdapter {
   }
 
   setMode(mode: SceneMode): void {
-    if (mode !== 'baseline') {
-      throw new Error(`Mode "${mode}" is not supported in v0.1`);
+    if (mode === 'flood-stress' && (this.backend !== 'webgpu' || !this.floodPass)) {
+      throw new Error('Mode "flood-stress" requires WebGPU and a flood simulation scene descriptor');
+    }
+    this.mode = mode;
+    if (this.floodPass) {
+      this.floodPass.mesh.visible = mode === 'flood-stress';
+    }
+    this.lastGpuComputeMs = Number.NaN;
+    this.lastGpuRenderMs = Number.NaN;
+  }
+
+  sync(state: SimulationState): void {
+    if (state.cameraDirty && this.camera) {
+      this.camera.position.set(
+        state.cameraPosition[0] ?? 0,
+        state.cameraPosition[1] ?? 0,
+        state.cameraPosition[2] ?? 0,
+      );
+      this.camera.lookAt(
+        state.cameraTarget[0] ?? 0,
+        state.cameraTarget[1] ?? 0,
+        state.cameraTarget[2] ?? 0,
+      );
+      this.camera.updateMatrix();
+      this.camera.updateMatrixWorld(true);
+    }
+
+    if (
+      state.forkliftsDirty &&
+      this.forkliftMesh &&
+      state.forkliftMatrices.length > 0
+    ) {
+      const target = this.forkliftMesh.instanceMatrix.array as Float32Array;
+      const len = Math.min(target.length, state.forkliftMatrices.length);
+      target.set(state.forkliftMatrices.subarray(0, len));
+      this.forkliftMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.mode === 'flood-stress' && this.floodPass) {
+      this.floodPass.update(
+        state.dtS,
+        state.timeS,
+        state.forkliftObstacles,
+        state.forkliftsDirty,
+      );
     }
   }
 
-  sync(): void {
-    // Baseline mode is static; nothing to update per frame.
-  }
-
   render(): void {
-    if (this.renderer && this.scene && this.camera) {
-      this.renderer.render(this.scene, this.camera);
+    if (!this.renderer || !this.scene || !this.camera) return;
+
+    const runCompute = this.mode === 'flood-stress' && this.floodPass !== null;
+    if (runCompute && this.floodPass) {
+      this.floodPass.dispatch(this.renderer);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+
+    if (this.timestampQueryEnabled) {
+      if (runCompute && !this.computeTimestampPending) {
+        this.computeTimestampPending = true;
+        this.renderer
+          .resolveTimestampsAsync(THREE.TimestampQuery.COMPUTE)
+          .then((ms) => {
+            if (!this.disposed && typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) {
+              this.lastGpuComputeMs = ms;
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            this.computeTimestampPending = false;
+          });
+      }
+
+      if (!this.renderTimestampPending) {
+        this.renderTimestampPending = true;
+        this.renderer
+          .resolveTimestampsAsync(THREE.TimestampQuery.RENDER)
+          .then((ms) => {
+            if (!this.disposed && typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) {
+              this.lastGpuRenderMs = ms;
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            this.renderTimestampPending = false;
+          });
+      }
     }
   }
 
   readTelemetry(out: FrameTelemetry): void {
-    out.gpuComputeMs = Number.NaN;
+    out.gpuComputeMs =
+      this.mode === 'flood-stress' ? this.lastGpuComputeMs : Number.NaN;
     out.gpuSortMs = Number.NaN;
-    out.gpuRenderMs = Number.NaN;
+    out.gpuRenderMs = this.lastGpuRenderMs;
 
     if (!this.renderer) {
       out.drawCalls = Number.NaN;
@@ -359,6 +497,13 @@ export class ThreeAdapter implements EngineAdapter {
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
+    this.floodPass?.dispose();
+    this.floodPass = null;
+    this.forkliftMesh = null;
+    this.lastGpuComputeMs = Number.NaN;
+    this.lastGpuRenderMs = Number.NaN;
+
     for (const tex of this.textures) {
       const img = tex.image as unknown;
       if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {

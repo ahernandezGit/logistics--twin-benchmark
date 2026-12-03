@@ -1,10 +1,10 @@
 import { buildProceduralMeshSources, buildSceneDescription } from './build-scene';
 import {
   createFrameTelemetry,
+  createSimulationState,
   type AdapterCapabilities,
   type AdapterFactory,
   type BenchmarkConfig,
-  type SimulationState,
 } from './contract';
 import {
   collectExternalRequests,
@@ -189,7 +189,7 @@ export async function runLeakTest(
 
   const samples: LeakCycleSample[] = [];
   const telemetry = createFrameTelemetry();
-  const simState: SimulationState = { frame: 0, timeS: 0 };
+  const simState = createSimulationState(0, layout.camera);
 
   let adapterMeta: LeakTestReport['adapter'] = {
     id: config.engine,
@@ -213,6 +213,7 @@ export async function runLeakTest(
         backend: config.backend,
         width: config.width,
         height: config.height,
+        shaderMode: config.shaderMode,
         engineOptions: config.engineOptions,
       });
       const initMs = performance.now() - initStart;

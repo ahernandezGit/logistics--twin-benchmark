@@ -69,4 +69,91 @@ test.describe('Logistics Twin Benchmark E2E (Chrome WebGPU)', () => {
     expect(leakState.leakReport!.analysis.gcAvailable).toBe(true);
     expect(leakState.leakReport!.analysis.externalRequests).toEqual([]);
   });
+
+  test('Mode 1 (operation) runs moving forklifts and orbital camera across Three.js and Babylon.js with parity', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?engine=three&backend=webgpu&mode=operation&forklifts=12&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+    );
+    const threeOp = await waitForRunCompletion(page);
+    expect(threeOp.error).toBeNull();
+    expect(threeOp.status).toBe('done');
+    expect(threeOp.report).not.toBeNull();
+    expect(threeOp.report!.config.sceneMode).toBe('operation');
+    expect(threeOp.report!.config.forkliftCount).toBe(12);
+    expect(threeOp.report!.externalRequests).toEqual([]);
+    expect(threeOp.report!.summary.cpuFrame.count).toBeGreaterThan(0);
+
+    await page.goto(
+      '/?engine=babylon&backend=webgpu&mode=operation&forklifts=12&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+    );
+    const babylonOp = await waitForRunCompletion(page);
+    expect(babylonOp.error).toBeNull();
+    expect(babylonOp.status).toBe('done');
+    expect(babylonOp.report).not.toBeNull();
+    expect(babylonOp.report!.config.sceneMode).toBe('operation');
+    expect(babylonOp.report!.config.forkliftCount).toBe(12);
+    expect(babylonOp.report!.externalRequests).toEqual([]);
+    expect(babylonOp.report!.summary.cpuFrame.count).toBeGreaterThan(0);
+
+    expect(babylonOp.report!.scene.instances).toBe(threeOp.report!.scene.instances);
+    expect(babylonOp.report!.scene.triangles).toBe(threeOp.report!.scene.triangles);
+  });
+
+  test('Mode 2 (flood-stress) runs WebGPU compute flood across Three (idiomatic & shared-wgsl) and Babylon.js', async ({
+    page,
+  }) => {
+    const cases = [
+      {
+        url: '/?engine=three&backend=webgpu&mode=flood-stress&shader=idiomatic&forklifts=8&particles=16384&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+        shader: 'idiomatic',
+      },
+      {
+        url: '/?engine=three&backend=webgpu&mode=flood-stress&shader=shared-wgsl&forklifts=8&particles=16384&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+        shader: 'shared-wgsl',
+      },
+      {
+        url: '/?engine=babylon&backend=webgpu&mode=flood-stress&forklifts=8&particles=16384&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+        shader: 'idiomatic',
+      },
+    ];
+
+    const reports = [];
+    for (const c of cases) {
+      await page.goto(c.url);
+      const state = await waitForRunCompletion(page);
+      expect(state.error).toBeNull();
+      expect(state.status).toBe('done');
+      expect(state.report).not.toBeNull();
+      const report = state.report!;
+      expect(report.config.sceneMode).toBe('flood-stress');
+      expect(report.config.shaderMode).toBe(c.shader);
+      expect(report.config.particleCount).toBe(16384);
+      expect(report.externalRequests).toEqual([]);
+      expect(report.summary.cpuFrame.p50).toBeGreaterThan(0);
+      expect(report.engineCounters.drawCalls).toBeGreaterThanOrEqual(9);
+      if (report.adapter.id === 'three') {
+        expect(report.engineCounters.triangles).toBeGreaterThanOrEqual(
+          report.scene.triangles,
+        );
+      }
+
+      if (report.adapter.capabilities.timestampQuery) {
+        expect(report.summary.gpuCompute.count).toBeGreaterThan(0);
+        expect(report.summary.gpuRender.count).toBeGreaterThan(0);
+        expect(report.summary.gpuCompute.p50).toBeGreaterThanOrEqual(0);
+        expect(report.summary.gpuRender.p50).toBeGreaterThanOrEqual(0);
+      } else {
+        expect(report.summary.gpuCompute.count).toBe(0);
+        expect(report.summary.gpuRender.count).toBe(0);
+      }
+      reports.push(report);
+    }
+
+    expect(reports[1]!.scene.instances).toBe(reports[0]!.scene.instances);
+    expect(reports[2]!.scene.instances).toBe(reports[0]!.scene.instances);
+    expect(reports[1]!.scene.triangles).toBe(reports[0]!.scene.triangles);
+    expect(reports[2]!.scene.triangles).toBe(reports[0]!.scene.triangles);
+  });
 });

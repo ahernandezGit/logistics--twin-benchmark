@@ -69,6 +69,25 @@ export interface LightingDescriptor {
   ambientIntensity: number;
 }
 
+export interface VoxelGridDescriptor {
+  nx: number;
+  ny: number;
+  nz: number;
+  bounds: Bounds3;
+  /** 0 = empty, 1 = solid static rack obstacle (length = nx * ny * nz). */
+  data: Uint32Array<ArrayBuffer>;
+}
+
+export interface FloodSimulationDescriptor {
+  particleCount: number;
+  /** vec4 per particle: [x, y, z, speedNorm]. */
+  initialPositions: Float32Array<ArrayBuffer>;
+  /** vec4 per particle: [vx, vy, vz, phase]. */
+  initialVelocities: Float32Array<ArrayBuffer>;
+  voxelGrid: VoxelGridDescriptor;
+  maxObstacles: number;
+}
+
 export interface SceneStats {
   instances: number;
   triangles: number;
@@ -80,6 +99,8 @@ export interface SceneDescription {
   textures: TextureSource[];
   materials: MaterialDescriptor[];
   batches: InstanceBatch[];
+  dynamicBatches?: InstanceBatch[];
+  flood?: FloodSimulationDescriptor;
   camera: CameraDescriptor;
   lighting: LightingDescriptor;
   stats: SceneStats;

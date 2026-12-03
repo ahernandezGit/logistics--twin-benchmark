@@ -91,6 +91,8 @@ export interface BenchmarkReport {
   summary: {
     frameInterval: SummaryStats;
     cpuFrame: SummaryStats;
+    gpuCompute: SummaryStats;
+    gpuRender: SummaryStats;
   };
   engineCounters: FrameTelemetry;
   series: {
@@ -110,5 +112,5 @@ export function reportFilename(report: BenchmarkReport): string {
     report.config.geometryStrategy === 'static-mesh'
       ? `-${report.config.compression}`
       : '';
-  return `ltb-${report.adapter.id}-${report.adapter.capabilities.backend}-${report.config.geometryStrategy}${compTag}-${isoSafe}.json`;
+  return `ltb-${report.adapter.id}-${report.adapter.capabilities.backend}-${report.config.sceneMode}-${report.config.geometryStrategy}${compTag}-${isoSafe}.json`;
 }

@@ -41,7 +41,7 @@ export function createResultsView(root: HTMLElement, report: BenchmarkReport): v
   topBar.className = 'ltb-results-header';
 
   const heading = document.createElement('h2');
-  heading.textContent = `Results: ${report.adapter.name} (${report.adapter.version}) · ${report.adapter.capabilities.backend.toUpperCase()} · ${report.config.geometryStrategy}`;
+  heading.textContent = `Results: ${report.adapter.name} (${report.adapter.version}) · ${report.adapter.capabilities.backend.toUpperCase()} · ${report.config.sceneMode} · ${report.config.geometryStrategy}`;
 
   const exportBtn = document.createElement('button');
   exportBtn.type = 'button';
@@ -90,6 +90,8 @@ export function createResultsView(root: HTMLElement, report: BenchmarkReport): v
 
   const fi = report.summary.frameInterval;
   const cf = report.summary.cpuFrame;
+  const gc = report.summary.gpuCompute;
+  const gr = report.summary.gpuRender;
 
   addSection('Frame Interval (rAF)', [
     ['Samples', fmtInt(fi.count)],
@@ -110,6 +112,22 @@ export function createResultsView(root: HTMLElement, report: BenchmarkReport): v
     ['Min / Max', `${fmtNum(cf.min, 2)} / ${fmtNum(cf.max, 2, ' ms')}`],
   ]);
 
+  addSection('GPU Compute Pass', [
+    ['Samples', fmtInt(gc.count)],
+    ['Mean', gc.count > 0 ? fmtNum(gc.mean, 3, ' ms') : 'N/A'],
+    ['P50', gc.count > 0 ? fmtNum(gc.p50, 3, ' ms') : 'N/A'],
+    ['P95', gc.count > 0 ? fmtNum(gc.p95, 3, ' ms') : 'N/A'],
+    ['Min / Max', gc.count > 0 ? `${fmtNum(gc.min, 3)} / ${fmtNum(gc.max, 3, ' ms')}` : 'N/A'],
+  ]);
+
+  addSection('GPU Render Pass', [
+    ['Samples', fmtInt(gr.count)],
+    ['Mean', gr.count > 0 ? fmtNum(gr.mean, 3, ' ms') : 'N/A'],
+    ['P50', gr.count > 0 ? fmtNum(gr.p50, 3, ' ms') : 'N/A'],
+    ['P95', gr.count > 0 ? fmtNum(gr.p95, 3, ' ms') : 'N/A'],
+    ['Min / Max', gr.count > 0 ? `${fmtNum(gr.min, 3)} / ${fmtNum(gr.max, 3, ' ms')}` : 'N/A'],
+  ]);
+
   addSection('Load & TTFF', [
     ['TTFF', fmtNum(report.load.ttffMs, 1, ' ms')],
     ['Adapter Init', fmtNum(report.load.adapterInitMs, 1, ' ms')],
@@ -121,13 +139,15 @@ export function createResultsView(root: HTMLElement, report: BenchmarkReport): v
   ]);
 
   addSection('Scene Ground Truth & Counters', [
+    ['Mode / Shader', `${report.config.sceneMode} / ${report.config.shaderMode}`],
+    ['Forklifts / Particles', `${fmtInt(report.config.forkliftCount)} / ${fmtInt(report.config.particleCount)}`],
     ['Instances (Ground Truth)', fmtInt(report.scene.instances)],
     ['Triangles (Ground Truth)', fmtInt(report.scene.triangles)],
     ['Estimated GPU Bytes', fmtBytes(report.scene.estimatedGpuBytes)],
     ['Draw Calls (Engine)', fmtInt(report.engineCounters.drawCalls)],
     ['Triangles (Engine Counter)', fmtInt(report.engineCounters.triangles)],
     ['Active Geometries / Textures', `${fmtInt(report.engineCounters.activeGeometries)} / ${fmtInt(report.engineCounters.activeTextures)}`],
-    ['GPU Compute / Sort / Render', `${fmtNum(report.engineCounters.gpuComputeMs)} / ${fmtNum(report.engineCounters.gpuSortMs)} / ${fmtNum(report.engineCounters.gpuRenderMs)}`],
+    ['GPU Compute / Sort / Render (Last)', `${fmtNum(report.engineCounters.gpuComputeMs, 3)} / ${fmtNum(report.engineCounters.gpuSortMs, 3)} / ${fmtNum(report.engineCounters.gpuRenderMs, 3)}`],
   ]);
 
   const gpuInfo = report.environment.gpuAdapterInfo;

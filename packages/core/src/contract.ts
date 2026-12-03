@@ -1,13 +1,16 @@
-import type { SceneDescription } from './scene-description';
+import type { CameraDescriptor, SceneDescription } from './scene-description';
 
 export type Backend = 'webgpu' | 'webgl2';
-export type SceneMode = 'baseline' | 'operation' | 'flood-stress'; // v0.1 implements 'baseline' only
-export type GeometryStrategy = 'static-mesh' | 'parametric' | 'hybrid-splat'; // v0.1: first two
-export type Compression = 'raw' | 'compressed'; // v0.1: 'raw' only
+export type SceneMode = 'baseline' | 'operation' | 'flood-stress';
+export type GeometryStrategy = 'static-mesh' | 'parametric' | 'hybrid-splat';
+export type Compression = 'raw' | 'compressed';
+export type ShaderMode = 'idiomatic' | 'shared-wgsl';
 
 export interface BenchmarkConfig {
   engine: string;
   backend: Backend;
+  sceneMode: SceneMode;
+  shaderMode: ShaderMode;
   geometryStrategy: GeometryStrategy;
   compression: Compression;
   rackCount: number;
@@ -33,6 +36,7 @@ export interface AdapterInitOptions {
   backend: Backend;
   width: number;
   height: number;
+  shaderMode: ShaderMode;
   engineOptions: Record<string, boolean>;
 }
 
@@ -55,6 +59,13 @@ export interface FrameTelemetry {
 export interface SimulationState {
   frame: number;
   timeS: number;
+  dtS: number;
+  cameraPosition: Float32Array<ArrayBuffer>;
+  cameraTarget: Float32Array<ArrayBuffer>;
+  cameraDirty: boolean;
+  forkliftMatrices: Float32Array<ArrayBuffer>;
+  forkliftObstacles: Float32Array<ArrayBuffer>;
+  forkliftsDirty: boolean;
 }
 
 export interface EngineAdapter {
@@ -82,5 +93,23 @@ export function createFrameTelemetry(): FrameTelemetry {
     triangles: Number.NaN,
     activeGeometries: Number.NaN,
     activeTextures: Number.NaN,
+  };
+}
+
+export function createSimulationState(
+  forkliftCount: number,
+  initialCamera: CameraDescriptor,
+): SimulationState {
+  const count = Math.max(0, Math.floor(forkliftCount));
+  return {
+    frame: 0,
+    timeS: 0,
+    dtS: 0,
+    cameraPosition: new Float32Array(initialCamera.position),
+    cameraTarget: new Float32Array(initialCamera.target),
+    cameraDirty: false,
+    forkliftMatrices: new Float32Array(count * 16),
+    forkliftObstacles: new Float32Array(count * 4),
+    forkliftsDirty: false,
   };
 }

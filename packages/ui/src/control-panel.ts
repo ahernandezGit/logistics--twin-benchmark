@@ -3,6 +3,8 @@ import type {
   BenchmarkConfig,
   Compression,
   GeometryStrategy,
+  SceneMode,
+  ShaderMode,
 } from '@ltb/core';
 
 export interface ControlPanelHandle {
@@ -61,6 +63,25 @@ export function createControlPanel(
   `;
   backendSelect.value = initialConfig.backend;
 
+  // Scene mode select
+  const modeSelect = document.createElement('select');
+  modeSelect.name = 'mode';
+  modeSelect.innerHTML = `
+    <option value="baseline">Baseline (Static Twin)</option>
+    <option value="operation">Operation (Orbital + Forklifts)</option>
+    <option value="flood-stress">Flood Stress (WebGPU Compute)</option>
+  `;
+  modeSelect.value = initialConfig.sceneMode;
+
+  // Shader mode select
+  const shaderSelect = document.createElement('select');
+  shaderSelect.name = 'shader';
+  shaderSelect.innerHTML = `
+    <option value="idiomatic">Idiomatic (TSL / WGSL)</option>
+    <option value="shared-wgsl">Shared WGSL Kernel (wgslFn)</option>
+  `;
+  shaderSelect.value = initialConfig.shaderMode;
+
   // Strategy select
   const strategySelect = document.createElement('select');
   strategySelect.name = 'strategy';
@@ -88,6 +109,35 @@ export function createControlPanel(
   rackInput.max = '5000';
   rackInput.step = '1';
   rackInput.value = String(initialConfig.rackCount);
+
+  // Forklift count
+  const forkliftInput = document.createElement('input');
+  forkliftInput.type = 'number';
+  forkliftInput.name = 'forklifts';
+  forkliftInput.min = '0';
+  forkliftInput.max = '64';
+  forkliftInput.step = '1';
+  forkliftInput.value = String(initialConfig.forkliftCount);
+
+  // Particle count
+  const particleSelect = document.createElement('select');
+  particleSelect.name = 'particles';
+  particleSelect.innerHTML = `
+    <option value="16384">16,384 particles</option>
+    <option value="50000">50,000 particles</option>
+    <option value="100000">100,000 particles</option>
+    <option value="250000">250,000 particles</option>
+  `;
+  const initParticles = String(
+    initialConfig.particleCount > 0 ? initialConfig.particleCount : 50000,
+  );
+  if (![...particleSelect.options].some((o) => o.value === initParticles)) {
+    const customOpt = document.createElement('option');
+    customOpt.value = initParticles;
+    customOpt.textContent = `${Number(initParticles).toLocaleString('en-US')} particles`;
+    particleSelect.appendChild(customOpt);
+  }
+  particleSelect.value = initParticles;
 
   // Seed
   const seedInput = document.createElement('input');
@@ -117,9 +167,13 @@ export function createControlPanel(
   grid.append(
     makeField('Engine', engineSelect),
     makeField('Backend', backendSelect),
+    makeField('Scene Mode', modeSelect),
     makeField('Geometry Strategy', strategySelect),
     makeField('Compression (GLB)', compressionSelect),
     makeField('Rack Count (1-5000)', rackInput),
+    makeField('Forklifts (0-64)', forkliftInput),
+    makeField('Flood Particles', particleSelect),
+    makeField('Compute Shader Mode', shaderSelect),
     makeField('PRNG Seed', seedInput),
     makeField('Warmup (s)', warmupInput),
     makeField('Measure (s)', measureInput),
@@ -147,6 +201,18 @@ export function createControlPanel(
   );
 
   const updateDependentFields = (): void => {
+    const mode = modeSelect.value as SceneMode;
+    const isFlood = mode === 'flood-stress';
+    const isBaseline = mode === 'baseline';
+
+    const webgl2Opt = backendSelect.querySelector('option[value="webgl2"]') as HTMLOptionElement | null;
+    if (webgl2Opt) {
+      webgl2Opt.disabled = isFlood;
+    }
+    if (isFlood && backendSelect.value === 'webgl2') {
+      backendSelect.value = 'webgpu';
+    }
+
     const snapshotEnabled =
       engineSelect.value === 'babylon' && backendSelect.value === 'webgpu';
     snapshotCheck.disabled = !snapshotEnabled;
@@ -154,10 +220,19 @@ export function createControlPanel(
 
     const isStaticMesh = strategySelect.value === 'static-mesh';
     compressionSelect.disabled = !isStaticMesh;
+
+    forkliftInput.disabled = isBaseline;
+    if (!isBaseline && Number(forkliftInput.value) === 0) {
+      forkliftInput.value = '16';
+    }
+
+    particleSelect.disabled = !isFlood;
+    shaderSelect.disabled = !isFlood || engineSelect.value !== 'three';
   };
   updateDependentFields();
   engineSelect.addEventListener('change', updateDependentFields);
   backendSelect.addEventListener('change', updateDependentFields);
+  modeSelect.addEventListener('change', updateDependentFields);
   strategySelect.addEventListener('change', updateDependentFields);
 
   const actionsWrap = document.createElement('div');
@@ -179,10 +254,20 @@ export function createControlPanel(
   form.appendChild(checksRow);
 
   const readConfig = (): BenchmarkConfig => {
+    const sceneMode = modeSelect.value as SceneMode;
     const rackCount = Math.min(
       5000,
       Math.max(1, Math.floor(Number(rackInput.value) || 400)),
     );
+    const forkliftCount =
+      sceneMode === 'baseline'
+        ? 0
+        : Math.min(64, Math.max(0, Math.floor(Number(forkliftInput.value) || 0)));
+    const particleCount =
+      sceneMode === 'flood-stress'
+        ? Math.max(1024, Math.floor(Number(particleSelect.value) || 50000))
+        : 0;
+    const shaderMode = shaderSelect.value as ShaderMode;
     const seed = Math.floor(Number(seedInput.value) || 42);
     const warmupSeconds = Math.max(0, Number(warmupInput.value) || 0);
     const measureSeconds = Math.max(1, Number(measureInput.value) || 10);
@@ -190,10 +275,14 @@ export function createControlPanel(
     return {
       ...initialConfig,
       engine: engineSelect.value,
-      backend: backendSelect.value as Backend,
+      backend: (sceneMode === 'flood-stress' ? 'webgpu' : backendSelect.value) as Backend,
+      sceneMode,
+      shaderMode,
       geometryStrategy: strategySelect.value as GeometryStrategy,
       compression: compressionSelect.value as Compression,
       rackCount,
+      forkliftCount,
+      particleCount,
       seed,
       warmupSeconds,
       measureSeconds,

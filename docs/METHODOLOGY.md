@@ -1,4 +1,4 @@
-# Benchmark Methodology (v0.1 Draft)
+# Benchmark Methodology (v0.2)
 
 This document defines the measurement protocol, metric definitions, browser environment requirements, and known engine asymmetries for **Logistics Twin Benchmark**.
 
@@ -13,14 +13,21 @@ This document defines the measurement protocol, metric definitions, browser envi
 
 ---
 
-## 2. Controlled Rendering Baseline (v0.1)
+## 2. Controlled Rendering Modes (`v0.2`)
 
-To ensure fair comparison in **Mode 0 (`baseline`)**:
+All modes share these baseline invariants:
 - **Canvas Size:** Fixed `1600 × 900` CSS/physical pixels (`devicePixelRatio` forced to `1` on renderer/engine).
 - **Antialiasing / MSAA:** Disabled (`antialias: false`).
-- **Shadows:** Disabled in v0.1.
+- **Shadows:** Disabled in v0.2.
 - **Coordinate System:** Right-handed, Y-up, meters.
 - **Lighting & Materials:** Defined centrally via `SceneDescription` descriptors (`DirectionalLight` + ambient/hemispheric fill, PBR metallic-roughness).
+
+Scene modes progress through three workload tiers:
+1. **Mode 0 (`baseline`)**: Static warehouse layout, fixed orbital camera, frozen static instances (`matrixAutoUpdate = false` in Three.js; `thinInstanceSetBuffer(..., true)` + `freezeWorldMatrix()` + `freezeActiveMeshes()` in Babylon.js).
+2. **Mode 1 (`operation`)**: Deterministic `60 Hz` fixed-step simulation (`stepWarehouseSimulation`) animating a smooth orbital camera around the warehouse centroid and instanced yellow forklifts patrolling aisles (`dynamicBatches`). Tests dynamic per-frame matrix uploads without per-frame JS heap allocations.
+3. **Mode 2 (`flood-stress`, WebGPU-only)**: Zero-copy GPU particle flood simulation (`Compute` -> `Render` via shared GPU `StorageBuffer`s) colliding with static rack occupancy (`64×16×64` `VoxelGridDescriptor`) and dynamic forklift bounding spheres (`forkliftObstacles`):
+   - `shaderMode = 'idiomatic'`: Compares native Three.js TSL compute nodes against Babylon.js WGSL `ComputeShader` (`workgroup_size(64)`).
+   - `shaderMode = 'shared-wgsl'`: Uses verbatim shared WGSL physics kernels (`WGSL_FLOOD_INTEGRATE_VEL`, `WGSL_FLOOD_COLLIDE_OBSTACLE`, `WGSL_FLOOD_INTEGRATE_POS`) in Three.js via `wgslFn` and in Babylon.js via `ComputeShader`.
 
 ---
 
@@ -40,6 +47,8 @@ Every run proceeds sequentially through four phases:
 | :--- | :--- | :--- |
 | **`frameIntervalMs`** | Delta (`t_n - t_{n-1}`) between consecutive `requestAnimationFrame` timestamps during `measure`. | Reflects end-to-end presentation cadence. Subject to VSync clamping unless Chromium VSync flags are disabled. |
 | **`cpuFrameMs`** | `performance.now()` delta immediately wrapping `adapter.sync(state)` + `adapter.render()`. | Isolates JS/CPU scene traversal and command encoding overhead, independent of VSync wait. |
+| **`gpuComputeMs`** | Non-blocking WebGPU `timestamp-query` compute-pass duration (`flood-stress`). | Three.js resolves `TimestampQuery.COMPUTE`; Babylon.js reads `ComputeShader.gpuTimeInFrame` (`ns -> ms`). Reports `NaN` / `"N/A"` if unsupported. |
+| **`gpuRenderMs`** | Non-blocking WebGPU `timestamp-query` render-pass duration. | Three.js resolves `TimestampQuery.RENDER`; Babylon.js computes `max(0, gpuFrameTime - gpuComputeMs)` via `EngineInstrumentation`. Reports `NaN` / `"N/A"` if unsupported. |
 | **`P50` / `P95` / `P99`** | Nearest-rank percentiles over sorted `frameIntervalMs` and `cpuFrameMs` samples. | Exposes tail latency, GC pauses, and shader stutter. |
 | **`1% Low` (ms & FPS)** | Arithmetic mean of the worst 1% of frame intervals (`onePercentLowMs`), and `1000 / onePercentLowMs` (`onePercentLowFps`). | Sensitive indicator of worst-case frame drops. |
 | **`ttffMs` (TTFF)** | Elapsed time from `performance.mark('ltb:load-start')` to the `requestAnimationFrame` callback immediately following the first post-load `render()`. | Captures time to first *presented* frame, including shader precompilation. |
@@ -64,17 +73,18 @@ For official comparative runs (and automated Playwright matrices):
 
 ---
 
-## 6. Known Asymmetries (v0.1)
+## 6. Known Asymmetries (v0.2)
 
 Documented differences between engines in this release:
-1. **Bundle Size (Babylon Barrel Import):** `@ltb/adapter-babylon` imports from `@babylonjs/core` directly in v0.1 rather than deep tree-shaken subpaths (see [DECISIONS.md](./DECISIONS.md#adr-012-babylonjs-barrel-import-babylonjscore-in-v01)). Verified Vite 8 production chunk sizes (`pnpm build`):
-   - **Shared entry (`@ltb/core` + `@ltb/ui` + `@ltb/web`):** `36.60 kB` (`12.55 kB` gzip)
-   - **Three.js adapter chunk (`@ltb/adapter-three`, `three@0.187.0` + `MeshoptDecoder` + `KTX2Loader`):** `975.99 kB` (`273.33 kB` gzip)
-   - **Babylon.js adapter core chunk (`@ltb/adapter-babylon`, `@babylonjs/core@9.38.1`):** `7,542.31 kB` (`1,685.72 kB` gzip), plus lazily split shader/loader sub-chunks
+1. **Bundle Size (Babylon Barrel Import):** `@ltb/adapter-babylon` imports from `@babylonjs/core` directly rather than deep tree-shaken subpaths (see [DECISIONS.md](./DECISIONS.md#adr-012-babylonjs-barrel-import-babylonjscore-in-v01)). Verified Vite 8 production chunk sizes (`pnpm build`):
+   - **Shared entry (`@ltb/core` + `@ltb/ui` + `@ltb/web`):** `48.34 kB` (`16.53 kB` gzip)
+   - **Three.js adapter chunk (`@ltb/adapter-three`, `three@0.187.0` + `MeshoptDecoder` + `KTX2Loader` + `ThreeFloodPass`):** `983.75 kB` (`275.72 kB` gzip)
+   - **Babylon.js adapter core chunk (`@ltb/adapter-babylon`, `@babylonjs/core@9.38.1` + `BabylonFloodPass`):** `7,552.24 kB` (`1,687.74 kB` gzip), plus lazily split shader/loader sub-chunks
 2. **Babylon `snapshotRendering`:** Exposed as an opt-in WebGPU flag (`engineOptions.snapshotRendering`) to measure Babylon's native WebGPU render-bundle snapshot optimization; Three.js has no direct 1:1 equivalent in this configuration.
 3. **Shader Compilation & Tone Mapping:** Three.js uses `WebGPURenderer` TSL node materials with `SRGBColorSpace` and `ACESFilmicToneMapping`; Babylon.js uses `PBRMetallicRoughnessMaterial` with its standard pipeline.
 4. **GLTF Parsing:** Three.js `GLTFLoader.parseAsync` vs. Babylon.js `LoadAssetContainerAsync` (extracting geometry via `VertexData.ExtractFromMesh` and disposing the container/materials immediately).
 5. **Local WASM Compilers & Decoders:** Babylon's `glslang`, `twgsl`, `meshopt_decoder.js`, `babylon.ktx2Decoder.js`, and KTX2 WASMs (`/vendor/babylon/`), plus Three's `basis_transcoder` (`/vendor/three/basis/`), are all vendored locally so neither engine makes external CDN requests.
+6. **Forced-Instance Triangle Counter (Babylon `flood-stress`):** Babylon's `Mesh.forcedInstanceCount` issues the instanced WebGPU draw call (`drawCalls` increments cleanly), while `scene.getActiveIndices()` only counts `thinInstanceCount`; `@ltb/core` `scene.triangles` remains the authoritative triangle ground truth.
 
 ---
 

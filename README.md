@@ -1,10 +1,18 @@
 # Logistics Twin Benchmark
 
-> **Status:** `v0.1-wip` (Vertical Slice)
+> **Status:** `v0.2` (Dynamic Operations, WebGPU Compute Flood Stress & GPU Timestamps)
 
 An open, deterministic, and reproducible Web 3D benchmark comparing **Three.js** (`WebGPURenderer`) and **Babylon.js** (`WebGPUEngine` / `Engine`) in a realistic **Industrial Logistics Digital Twin** scenario.
 
-Built with **engineering trade-offs** in mind: rather than declaring a single "winner", this framework produces auditable telemetry across frame-time percentiles (`P50` / `P95` / `P99` / `1% Low`), Time to First Frame (TTFF), CPU encoding cost, estimated GPU footprint, and heap memory behavior.
+Built with **engineering trade-offs** in mind: rather than declaring a single "winner", this framework produces auditable telemetry across frame-time percentiles (`P50` / `P95` / `P99` / `1% Low`), GPU pass timestamp queries (`gpuComputeMs` / `gpuRenderMs`), Time to First Frame (TTFF), CPU encoding cost, estimated GPU footprint, and heap memory behavior.
+
+### Scene Modes
+- **`baseline`**: Static high-density warehouse digital twin (orbital camera fixed, instanced static racks/pallets/cargo).
+- **`operation` (Mode 1)**: Deterministic smooth orbital camera sweeping the warehouse plus animated instanced forklifts/AGVs (`forkliftCount`) patrolling aisles at `60 Hz` fixed-step.
+- **`flood-stress` (Mode 2, WebGPU-only)**: Zero-copy GPU particle flood simulation (`Compute` -> `Render` via shared `StorageBuffer`s) colliding with static rack voxel occupancy (`64×16×64`) and dynamic forklift obstacles, supporting both `'idiomatic'` (Three.js TSL vs. Babylon.js WGSL) and `'shared-wgsl'` (`wgslFn` vs. `ComputeShader`) kernels.
+
+### Automation URL Parameters
+`/ ?engine=three|babylon &backend=webgpu|webgl2 &mode=baseline|operation|flood-stress &shader=idiomatic|shared-wgsl &strategy=parametric|static-mesh &compression=raw|compressed &racks=400 &forklifts=16 &particles=50000 &seed=42 &warmup=2 &measure=10 &autorun=1`
 
 ---
 

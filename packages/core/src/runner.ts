@@ -1,9 +1,9 @@
 import { buildProceduralMeshSources, buildSceneDescription } from './build-scene';
 import {
   createFrameTelemetry,
+  createSimulationState,
   type AdapterFactory,
   type BenchmarkConfig,
-  type SimulationState,
 } from './contract';
 import {
   collectExternalRequests,
@@ -13,10 +13,16 @@ import {
   sampleJsHeapBytes,
   sampleUaSpecificMemoryBytes,
 } from './env-helpers';
+import { createFloodSimulation } from './flood-sim';
 import { buildFloor } from './geometry';
 import { generateWarehouseLayout } from './layout';
 import type { BenchmarkReport } from './report';
-import type { MeshSource, TextureSource } from './scene-description';
+import type {
+  FloodSimulationDescriptor,
+  MeshSource,
+  TextureSource,
+} from './scene-description';
+import { createWarehouseSimulation, stepWarehouseSimulation } from './simulation';
 import { RingBuffer, summarize } from './stats';
 
 export type BenchmarkPhase =
@@ -44,6 +50,9 @@ export async function runBenchmark(
   if (config.geometryStrategy === 'hybrid-splat') {
     throw new Error('hybrid-splat strategy is planned for v0.3');
   }
+  if (config.sceneMode === 'flood-stress' && config.backend !== 'webgpu') {
+    throw new Error('Mode "flood-stress" requires WebGPU Compute Shaders');
+  }
 
   const adapter = factory();
   let disposed = false;
@@ -64,6 +73,7 @@ export async function runBenchmark(
       backend: config.backend,
       width: config.width,
       height: config.height,
+      shaderMode: config.shaderMode,
       engineOptions: config.engineOptions,
     });
     const adapterInitMs = performance.now() - initStart;
@@ -75,6 +85,23 @@ export async function runBenchmark(
       rackCount: config.rackCount,
       seed: config.seed,
     });
+
+    const activeForklifts =
+      config.sceneMode === 'baseline' ? 0 : Math.max(0, config.forkliftCount);
+    const sim = createWarehouseSimulation(layout, activeForklifts, config.seed);
+    const simState = createSimulationState(activeForklifts, layout.camera);
+    // Populate initial forklift transforms before scene upload
+    stepWarehouseSimulation(sim, simState, 0, config.sceneMode);
+
+    let flood: FloodSimulationDescriptor | undefined;
+    if (config.sceneMode === 'flood-stress') {
+      flood = createFloodSimulation(
+        layout,
+        Math.max(1, config.particleCount),
+        Math.max(1, activeForklifts),
+        config.seed,
+      );
+    }
 
     let fetchMs = 0;
     let meshSources: MeshSource[];
@@ -96,13 +123,22 @@ export async function runBenchmark(
       meshSources = buildProceduralMeshSources(layout);
     }
 
-    const sceneDesc = buildSceneDescription(config, layout, meshSources, textures);
+    const sceneDesc = buildSceneDescription(
+      config,
+      layout,
+      meshSources,
+      textures,
+      {
+        forkliftCount: activeForklifts,
+        forkliftMatrices: simState.forkliftMatrices,
+        flood,
+      },
+    );
     const sceneBuildMs = performance.now() - buildStart - fetchMs;
 
     const loadMetrics = await adapter.loadScene(sceneDesc);
-    adapter.setMode('baseline');
+    adapter.setMode(config.sceneMode);
 
-    const simState: SimulationState = { frame: 0, timeS: 0 };
     const telemetry = createFrameTelemetry();
 
     // First post-load frame + wait for presentation rAF to close TTFF
@@ -120,8 +156,7 @@ export async function runBenchmark(
       const warmupDurationMs = config.warmupSeconds * 1000;
       while (lastTimestamp - warmupStart < warmupDurationMs) {
         lastTimestamp = await nextAnimationFrame();
-        simState.frame++;
-        simState.timeS += FIXED_SIM_DT;
+        stepWarehouseSimulation(sim, simState, FIXED_SIM_DT, config.sceneMode);
         adapter.sync(simState);
         adapter.render();
       }
@@ -132,6 +167,8 @@ export async function runBenchmark(
     const maxSamples = Math.max(4096, Math.ceil((config.measureSeconds + 2) * 1000));
     const frameIntervalRing = new RingBuffer(maxSamples);
     const cpuFrameRing = new RingBuffer(maxSamples);
+    const gpuComputeRing = new RingBuffer(maxSamples);
+    const gpuRenderRing = new RingBuffer(maxSamples);
     const scratch = new Float64Array(maxSamples);
 
     const measureStart = lastTimestamp;
@@ -143,10 +180,8 @@ export async function runBenchmark(
       const intervalMs = now - lastTimestamp;
       lastTimestamp = now;
 
-      simState.frame++;
-      simState.timeS += FIXED_SIM_DT;
-
       const cpuStart = performance.now();
+      stepWarehouseSimulation(sim, simState, FIXED_SIM_DT, config.sceneMode);
       adapter.sync(simState);
       adapter.render();
       const cpuMs = performance.now() - cpuStart;
@@ -154,6 +189,13 @@ export async function runBenchmark(
       frameIntervalRing.push(intervalMs);
       cpuFrameRing.push(cpuMs);
       adapter.readTelemetry(telemetry);
+
+      if (Number.isFinite(telemetry.gpuComputeMs)) {
+        gpuComputeRing.push(telemetry.gpuComputeMs);
+      }
+      if (Number.isFinite(telemetry.gpuRenderMs)) {
+        gpuRenderRing.push(telemetry.gpuRenderMs);
+      }
 
       if (notifyFrame) {
         notifyFrame(intervalMs, cpuMs);
@@ -174,6 +216,12 @@ export async function runBenchmark(
 
     const cpuCount = cpuFrameRing.copyTo(scratch);
     const cpuFrameSummary = summarize(scratch, cpuCount, scratch);
+
+    const gpuComputeCount = gpuComputeRing.copyTo(scratch);
+    const gpuComputeSummary = summarize(scratch, gpuComputeCount, scratch);
+
+    const gpuRenderCount = gpuRenderRing.copyTo(scratch);
+    const gpuRenderSummary = summarize(scratch, gpuRenderCount, scratch);
 
     const report: BenchmarkReport = {
       schemaVersion: 1,
@@ -214,6 +262,8 @@ export async function runBenchmark(
       summary: {
         frameInterval: frameIntervalSummary,
         cpuFrame: cpuFrameSummary,
+        gpuCompute: gpuComputeSummary,
+        gpuRender: gpuRenderSummary,
       },
       engineCounters: { ...telemetry },
       series: {

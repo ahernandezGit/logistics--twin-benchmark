@@ -7,6 +7,8 @@ import {
   type BenchmarkConfig,
   type Compression,
   type GeometryStrategy,
+  type SceneMode,
+  type ShaderMode,
 } from '@ltb/core';
 import {
   createControlPanel,
@@ -27,8 +29,17 @@ function parseUrlConfig(): {
   const params = new URLSearchParams(location.search);
 
   const engine = params.get('engine') === 'babylon' ? 'babylon' : 'three';
+  const rawMode = params.get('mode');
+  const sceneMode: SceneMode =
+    rawMode === 'operation' || rawMode === 'flood-stress' ? rawMode : 'baseline';
   const backend: Backend =
-    params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+    sceneMode === 'flood-stress'
+      ? 'webgpu'
+      : params.get('backend') === 'webgl2'
+        ? 'webgl2'
+        : 'webgpu';
+  const shaderMode: ShaderMode =
+    params.get('shader') === 'shared-wgsl' ? 'shared-wgsl' : 'idiomatic';
   const rawStrategy = params.get('strategy');
   const geometryStrategy: GeometryStrategy =
     rawStrategy === 'static-mesh' ? 'static-mesh' : 'parametric';
@@ -39,6 +50,32 @@ function parseUrlConfig(): {
     5000,
     Math.max(1, Math.floor(Number(params.get('racks')) || 400)),
   );
+  const forkliftCount =
+    sceneMode === 'baseline'
+      ? 0
+      : Math.min(
+          64,
+          Math.max(
+            0,
+            Math.floor(
+              params.has('forklifts') ? Number(params.get('forklifts')) || 0 : 16,
+            ),
+          ),
+        );
+  const particleCount =
+    sceneMode === 'flood-stress'
+      ? Math.min(
+          500000,
+          Math.max(
+            1024,
+            Math.floor(
+              params.has('particles')
+                ? Number(params.get('particles')) || 50000
+                : 50000,
+            ),
+          ),
+        )
+      : 0;
   const seed = Math.floor(Number(params.get('seed')) || 42);
   const warmupSeconds = Math.max(
     0,
@@ -61,11 +98,13 @@ function parseUrlConfig(): {
     config: {
       engine,
       backend,
+      sceneMode,
+      shaderMode,
       geometryStrategy,
       compression,
       rackCount,
-      forkliftCount: 0,
-      particleCount: 0,
+      forkliftCount,
+      particleCount,
       seed,
       width: 1600,
       height: 900,
@@ -90,6 +129,14 @@ function buildRunUrl(
   const params = new URLSearchParams();
   params.set('engine', config.engine);
   params.set('backend', config.backend);
+  params.set('mode', config.sceneMode);
+  if (config.sceneMode === 'flood-stress') {
+    params.set('shader', config.shaderMode);
+    params.set('particles', String(config.particleCount));
+  }
+  if (config.sceneMode !== 'baseline') {
+    params.set('forklifts', String(config.forkliftCount));
+  }
   params.set('strategy', config.geometryStrategy);
   if (config.geometryStrategy === 'static-mesh') {
     params.set('compression', config.compression);

@@ -3,6 +3,7 @@ import {
   Color4,
   DirectionalLight,
   Engine,
+  EngineInstrumentation,
   FreeCamera,
   HemisphericLight,
   KhronosTextureContainer2,
@@ -29,8 +30,10 @@ import type {
   MeshSource,
   SceneDescription,
   SceneMode,
+  SimulationState,
   TextureSource,
 } from '@ltb/core';
+import { BabylonFloodPass } from './flood-pass.js';
 
 async function detectTimestampQuery(backend: Backend): Promise<boolean> {
   if (backend !== 'webgpu') return false;
@@ -50,13 +53,25 @@ export class BabylonAdapter implements EngineAdapter {
   private engine: AbstractEngine | null = null;
   private webgpuEngine: WebGPUEngine | null = null;
   private scene: Scene | null = null;
+  private camera: FreeCamera | null = null;
   private instrumentation: SceneInstrumentation | null = null;
+  private engineInstrumentation: EngineInstrumentation | null = null;
   private snapshotRenderingRequested = false;
+  private backend: Backend = 'webgpu';
+  private mode: SceneMode = 'baseline';
+  private timestampQueryEnabled = false;
+  private forkliftMesh: Mesh | null = null;
+  private forkliftMatrixBuffer: Float32Array | null = null;
+  private floodPass: BabylonFloodPass | null = null;
+  private readonly cameraTargetTmp = new Vector3();
 
   async init(
     canvas: HTMLCanvasElement,
     opts: AdapterInitOptions,
   ): Promise<AdapterCapabilities> {
+    this.backend = opts.backend;
+    this.timestampQueryEnabled = false;
+
     // Ensure Meshopt and KTX2 decoders never fall back to Babylon CDN
     MeshoptCompression.Configuration.decoder.url =
       '/vendor/babylon/meshopt/meshopt_decoder.js';
@@ -81,6 +96,9 @@ export class BabylonAdapter implements EngineAdapter {
       const gpuEngine = new WebGPUEngine(canvas, {
         antialias: false,
         adaptToDeviceRatio: false,
+        deviceDescriptor: {
+          requiredFeatures: ['timestamp-query'],
+        },
       });
       await gpuEngine.initAsync(
         {
@@ -93,6 +111,16 @@ export class BabylonAdapter implements EngineAdapter {
         },
       );
       gpuEngine.setSize(opts.width, opts.height);
+
+      const timerSupported = Boolean(gpuEngine.getCaps().timerQuery);
+      if (timerSupported) {
+        gpuEngine.enableGPUTimingMeasurements = true;
+        const engineInst = new EngineInstrumentation(gpuEngine);
+        engineInst.captureGPUFrameTime = true;
+        this.engineInstrumentation = engineInst;
+      }
+      this.timestampQueryEnabled = timerSupported;
+
       this.engine = gpuEngine;
       this.webgpuEngine = gpuEngine;
     } else {
@@ -102,12 +130,12 @@ export class BabylonAdapter implements EngineAdapter {
       glEngine.setSize(opts.width, opts.height);
       this.engine = glEngine;
       this.webgpuEngine = null;
+      this.timestampQueryEnabled = await detectTimestampQuery(opts.backend);
     }
 
-    const timestampQuery = await detectTimestampQuery(opts.backend);
     return {
       backend: opts.backend,
-      timestampQuery,
+      timestampQuery: this.timestampQueryEnabled,
       compute: opts.backend === 'webgpu',
       splats: false,
     };
@@ -286,6 +314,42 @@ export class BabylonAdapter implements EngineAdapter {
       mesh.freezeWorldMatrix();
     }
 
+    this.forkliftMesh = null;
+    this.forkliftMatrixBuffer = null;
+    for (const batch of sceneDesc.dynamicBatches ?? []) {
+      const vd = vertexDataByMeshId.get(batch.meshId);
+      const mat = materialMap.get(batch.materialId);
+      if (!vd || !mat) {
+        throw new Error(`Missing vertex data or material for dynamic batch "${batch.meshId}"`);
+      }
+
+      const mesh = new Mesh(batch.meshId, scene);
+      vd.applyToMesh(mesh, false);
+      mesh.material = mat;
+      const matrixBuf = new Float32Array(batch.matrices);
+      mesh.thinInstanceSetBuffer('matrix', matrixBuf, 16, false);
+      mesh.thinInstanceRefreshBoundingInfo(true);
+      mesh.alwaysSelectAsActiveMesh = true;
+      mesh.freezeWorldMatrix();
+      if (batch.meshId === 'forklift' || !this.forkliftMesh) {
+        this.forkliftMesh = mesh;
+        this.forkliftMatrixBuffer = matrixBuf;
+      }
+    }
+
+    this.floodPass?.dispose();
+    this.floodPass = null;
+    if (sceneDesc.flood && this.webgpuEngine) {
+      const floodPass = new BabylonFloodPass(
+        this.webgpuEngine,
+        scene,
+        sceneDesc.flood,
+      );
+      // Keep enabled during whenReadyAsync() so WGSL particle material compiles during compileMs
+      floodPass.setEnabled(true);
+      this.floodPass = floodPass;
+    }
+
     for (const mat of materialMap.values()) {
       mat.freeze();
     }
@@ -294,6 +358,10 @@ export class BabylonAdapter implements EngineAdapter {
 
     const compileStart = performance.now();
     await scene.whenReadyAsync();
+    if (this.floodPass) {
+      await this.floodPass.warmupAsync();
+      this.floodPass.setEnabled(this.mode === 'flood-stress');
+    }
     const compileMs = performance.now() - compileStart;
 
     for (const url of blobUrls) {
@@ -310,6 +378,7 @@ export class BabylonAdapter implements EngineAdapter {
     instrumentation.captureFrameTime = false;
 
     this.scene = scene;
+    this.camera = camera;
     this.instrumentation = instrumentation;
 
     return { parseMs, uploadMs, compileMs };
@@ -346,27 +415,97 @@ export class BabylonAdapter implements EngineAdapter {
   }
 
   setMode(mode: SceneMode): void {
-    if (mode !== 'baseline') {
-      throw new Error(`Mode "${mode}" is not supported in v0.1`);
+    if (
+      mode === 'flood-stress' &&
+      (this.backend !== 'webgpu' || !this.webgpuEngine || !this.floodPass)
+    ) {
+      throw new Error(
+        'Mode "flood-stress" requires WebGPU and a flood simulation scene descriptor',
+      );
+    }
+    this.mode = mode;
+    if (this.scene) {
+      this.scene.unfreezeActiveMeshes();
+    }
+    this.floodPass?.setEnabled(mode === 'flood-stress');
+    if (this.scene) {
+      this.scene.freezeActiveMeshes();
     }
   }
 
-  sync(): void {
-    // Baseline mode is static; nothing to update per frame.
+  sync(state: SimulationState): void {
+    if (state.cameraDirty && this.camera) {
+      this.camera.position.set(
+        state.cameraPosition[0] ?? 0,
+        state.cameraPosition[1] ?? 0,
+        state.cameraPosition[2] ?? 0,
+      );
+      this.cameraTargetTmp.set(
+        state.cameraTarget[0] ?? 0,
+        state.cameraTarget[1] ?? 0,
+        state.cameraTarget[2] ?? 0,
+      );
+      this.camera.setTarget(this.cameraTargetTmp);
+    }
+
+    if (
+      state.forkliftsDirty &&
+      this.forkliftMesh &&
+      this.forkliftMatrixBuffer &&
+      state.forkliftMatrices.length > 0
+    ) {
+      const len = Math.min(
+        this.forkliftMatrixBuffer.length,
+        state.forkliftMatrices.length,
+      );
+      this.forkliftMatrixBuffer.set(state.forkliftMatrices.subarray(0, len));
+      this.forkliftMesh.thinInstanceBufferUpdated('matrix');
+    }
+
+    if (this.mode === 'flood-stress' && this.floodPass) {
+      this.floodPass.update(
+        state.dtS,
+        state.timeS,
+        state.forkliftObstacles,
+        state.forkliftsDirty,
+      );
+    }
   }
 
   render(): void {
     if (this.engine && this.scene) {
       this.engine.beginFrame();
+      if (this.mode === 'flood-stress' && this.floodPass) {
+        this.floodPass.dispatch();
+      }
       this.scene.render();
       this.engine.endFrame();
     }
   }
 
   readTelemetry(out: FrameTelemetry): void {
-    out.gpuComputeMs = Number.NaN;
+    const gpuComputeMs =
+      this.mode === 'flood-stress' &&
+      this.floodPass &&
+      this.timestampQueryEnabled
+        ? this.floodPass.getGpuComputeMs()
+        : Number.NaN;
+    out.gpuComputeMs = gpuComputeMs;
     out.gpuSortMs = Number.NaN;
-    out.gpuRenderMs = Number.NaN;
+
+    if (
+      this.timestampQueryEnabled &&
+      this.engineInstrumentation &&
+      this.engineInstrumentation.gpuFrameTimeCounter.count > 0
+    ) {
+      const totalGpuMs =
+        this.engineInstrumentation.gpuFrameTimeCounter.current * 1e-6;
+      out.gpuRenderMs = Number.isFinite(gpuComputeMs)
+        ? Math.max(0, totalGpuMs - gpuComputeMs)
+        : totalGpuMs;
+    } else {
+      out.gpuRenderMs = Number.NaN;
+    }
 
     if (!this.scene || !this.engine || !this.instrumentation) {
       out.drawCalls = Number.NaN;
@@ -384,15 +523,25 @@ export class BabylonAdapter implements EngineAdapter {
   }
 
   async dispose(): Promise<void> {
+    this.floodPass?.dispose();
+    this.floodPass = null;
+    this.forkliftMesh = null;
+    this.forkliftMatrixBuffer = null;
+
+    this.engineInstrumentation?.dispose();
+    this.engineInstrumentation = null;
+
     this.instrumentation?.dispose();
     this.instrumentation = null;
 
     this.scene?.dispose();
     this.scene = null;
+    this.camera = null;
 
     this.engine?.dispose();
     this.engine = null;
     this.webgpuEngine = null;
+    this.timestampQueryEnabled = false;
   }
 }
 

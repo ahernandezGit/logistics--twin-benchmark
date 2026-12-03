@@ -2,6 +2,7 @@ import type { BenchmarkConfig } from './contract';
 import {
   buildCargo,
   buildFloor,
+  buildForklift,
   buildPallet,
   buildRackBay,
 } from './geometry';
@@ -10,6 +11,7 @@ import {
   computeTextureGpuBytes,
   getMeshGpuBytes,
   getMeshTriangleCount,
+  type FloodSimulationDescriptor,
   type InstanceBatch,
   type LightingDescriptor,
   type MaterialDescriptor,
@@ -38,6 +40,7 @@ const DEFAULT_LIGHTING: LightingDescriptor = {
 function createWarehouseMaterials(
   layout: WarehouseLayout,
   textures: readonly TextureSource[],
+  includeForklift: boolean,
 ): MaterialDescriptor[] {
   const hasTex = (id: string): boolean => textures.some((t) => t.id === id);
 
@@ -45,7 +48,7 @@ function createWarehouseMaterials(
   const cargoTextured = hasTex('cargo-albedo') && hasTex('cargo-normal');
   const floorTextured = hasTex('floor-albedo') && hasTex('floor-normal');
 
-  return [
+  const materials: MaterialDescriptor[] = [
     {
       id: 'rack-steel',
       baseColor: rackTextured ? [0.85, 0.9, 1.0] : [0.06, 0.21, 0.52],
@@ -83,6 +86,17 @@ function createWarehouseMaterials(
         : {}),
     },
   ];
+
+  if (includeForklift) {
+    materials.push({
+      id: 'forklift-yellow',
+      baseColor: [0.82, 0.52, 0.03],
+      metalness: 0.3,
+      roughness: 0.45,
+    });
+  }
+
+  return materials;
 }
 
 export function buildProceduralMeshSources(layout: WarehouseLayout): MeshSource[] {
@@ -117,11 +131,18 @@ export function buildProceduralMeshSources(layout: WarehouseLayout): MeshSource[
   return sources;
 }
 
+export interface DynamicSceneOptions {
+  forkliftCount?: number;
+  forkliftMatrices?: Float32Array<ArrayBuffer>;
+  flood?: FloodSimulationDescriptor;
+}
+
 export function buildSceneDescription(
   _config: Pick<BenchmarkConfig, 'geometryStrategy' | 'compression'>,
   layout: WarehouseLayout,
   meshSources: readonly MeshSource[],
   textures: readonly TextureSource[] = [],
+  dynamic?: DynamicSceneOptions,
 ): SceneDescription {
   const meshMap = new Map<string, MeshSource>();
   for (const mesh of meshSources) {
@@ -166,11 +187,50 @@ export function buildSceneDescription(
     estimatedGpuBytes += computeTextureGpuBytes(tex);
   }
 
+  const forkliftCount = dynamic?.forkliftCount ?? 0;
+  const dynamicBatches: InstanceBatch[] = [];
+  if (forkliftCount > 0 && dynamic?.forkliftMatrices) {
+    const forkliftMesh: MeshSource = {
+      id: 'forklift',
+      kind: 'procedural',
+      geometry: buildForklift(),
+    };
+    usedMeshes.push(forkliftMesh);
+    dynamicBatches.push({
+      meshId: 'forklift',
+      materialId: 'forklift-yellow',
+      count: forkliftCount,
+      matrices: dynamic.forkliftMatrices,
+      bounds: layout.bounds,
+    });
+
+    totalInstances += forkliftCount;
+    totalTriangles += getMeshTriangleCount(forkliftMesh) * forkliftCount;
+    estimatedGpuBytes += getMeshGpuBytes(forkliftMesh) + forkliftCount * 64;
+  }
+
+  const flood = dynamic?.flood;
+  if (flood) {
+    // 12 triangles per particle box + pos/vel storage buffers + voxel grid + obstacle buffer
+    const particleBoxVerts = 24;
+    const particleBoxTris = 12;
+    totalInstances += flood.particleCount;
+    totalTriangles += flood.particleCount * particleBoxTris;
+    estimatedGpuBytes +=
+      particleBoxVerts * 32 +
+      particleBoxTris * 3 * 2 +
+      flood.particleCount * 32 +
+      flood.voxelGrid.data.byteLength +
+      flood.maxObstacles * 16;
+  }
+
   return {
     meshes: usedMeshes,
     textures: [...textures],
-    materials: createWarehouseMaterials(layout, textures),
+    materials: createWarehouseMaterials(layout, textures, dynamicBatches.length > 0),
     batches,
+    ...(dynamicBatches.length > 0 ? { dynamicBatches } : {}),
+    ...(flood ? { flood } : {}),
     camera: layout.camera,
     lighting: DEFAULT_LIGHTING,
     stats: {
