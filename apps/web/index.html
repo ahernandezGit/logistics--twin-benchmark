@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Logistics Twin Benchmark (v0.1)</title>
+  </head>
+  <body>
+    <main class="ltb-app">
+      <div id="banner-root" class="ltb-banner-root"></div>
+      <div id="control-root"></div>
+
+      <section class="ltb-stage">
+        <div class="ltb-canvas-wrap">
+          <canvas id="render-canvas" width="1600" height="900"></canvas>
+        </div>
+        <div class="ltb-telemetry-strip">
+          <div id="live-stats-root"></div>
+          <canvas id="frame-chart-canvas" width="960" height="140"></canvas>
+        </div>
+      </section>
+
+      <div id="results-root"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

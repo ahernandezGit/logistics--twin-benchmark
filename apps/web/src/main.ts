@@ -1,0 +1,268 @@
+import './style.css';
+import {
+  runBenchmark,
+  runLeakTest,
+  type AdapterFactory,
+  type Backend,
+  type BenchmarkConfig,
+  type Compression,
+  type GeometryStrategy,
+} from '@ltb/core';
+import {
+  createControlPanel,
+  createFrameChart,
+  createLeakResultsView,
+  createResultsView,
+  createStatsView,
+} from '@ltb/ui';
+
+type RunTask = 'benchmark' | 'leak';
+
+function parseUrlConfig(): {
+  config: BenchmarkConfig;
+  autorun: boolean;
+  task: RunTask;
+  cycles: number;
+} {
+  const params = new URLSearchParams(location.search);
+
+  const engine = params.get('engine') === 'babylon' ? 'babylon' : 'three';
+  const backend: Backend =
+    params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
+  const rawStrategy = params.get('strategy');
+  const geometryStrategy: GeometryStrategy =
+    rawStrategy === 'static-mesh' ? 'static-mesh' : 'parametric';
+  const compression: Compression =
+    params.get('compression') === 'compressed' ? 'compressed' : 'raw';
+
+  const rackCount = Math.min(
+    5000,
+    Math.max(1, Math.floor(Number(params.get('racks')) || 400)),
+  );
+  const seed = Math.floor(Number(params.get('seed')) || 42);
+  const warmupSeconds = Math.max(
+    0,
+    params.has('warmup') ? Number(params.get('warmup')) || 0 : 2,
+  );
+  const measureSeconds = Math.max(
+    1,
+    params.has('measure') ? Number(params.get('measure')) || 10 : 10,
+  );
+  const liveUi = params.get('liveUi') !== '0';
+  const snapshotRendering = params.get('snapshot') === '1';
+  const autorun = params.get('autorun') === '1';
+  const task: RunTask = params.get('task') === 'leak' ? 'leak' : 'benchmark';
+  const cycles = Math.min(
+    50,
+    Math.max(2, Math.floor(Number(params.get('cycles')) || 10)),
+  );
+
+  return {
+    config: {
+      engine,
+      backend,
+      geometryStrategy,
+      compression,
+      rackCount,
+      forkliftCount: 0,
+      particleCount: 0,
+      seed,
+      width: 1600,
+      height: 900,
+      warmupSeconds,
+      measureSeconds,
+      liveUi,
+      engineOptions: {
+        snapshotRendering,
+      },
+    },
+    autorun,
+    task,
+    cycles,
+  };
+}
+
+function buildRunUrl(
+  config: BenchmarkConfig,
+  task: RunTask,
+  cycles = 10,
+): string {
+  const params = new URLSearchParams();
+  params.set('engine', config.engine);
+  params.set('backend', config.backend);
+  params.set('strategy', config.geometryStrategy);
+  if (config.geometryStrategy === 'static-mesh') {
+    params.set('compression', config.compression);
+  }
+  params.set('racks', String(config.rackCount));
+  params.set('seed', String(config.seed));
+  params.set('warmup', String(config.warmupSeconds));
+  params.set('measure', String(config.measureSeconds));
+  params.set('liveUi', config.liveUi ? '1' : '0');
+  if (config.engineOptions.snapshotRendering) {
+    params.set('snapshot', '1');
+  }
+  if (task === 'leak') {
+    params.set('task', 'leak');
+    params.set('cycles', String(cycles));
+  }
+  params.set('autorun', '1');
+  return `${location.pathname}?${params.toString()}`;
+}
+
+async function loadAdapterFactory(engineId: string): Promise<AdapterFactory> {
+  if (engineId === 'three') {
+    const mod = await import('@ltb/adapter-three');
+    return mod.createThreeAdapter;
+  }
+  if (engineId === 'babylon') {
+    const mod = await import('@ltb/adapter-babylon');
+    return mod.createBabylonAdapter;
+  }
+  throw new Error(`Unknown engine "${engineId}"`);
+}
+
+function addBanner(root: HTMLElement, message: string, isError = false): void {
+  const div = document.createElement('div');
+  div.className = isError ? 'ltb-banner ltb-banner--error' : 'ltb-banner';
+  div.textContent = message;
+  root.appendChild(div);
+}
+
+async function main(): Promise<void> {
+  const bannerRoot = document.getElementById('banner-root')!;
+  const controlRoot = document.getElementById('control-root')!;
+  const liveStatsRoot = document.getElementById('live-stats-root')!;
+  const resultsRoot = document.getElementById('results-root')!;
+  const renderCanvas = document.getElementById('render-canvas') as HTMLCanvasElement;
+  const chartCanvas = document.getElementById('frame-chart-canvas') as HTMLCanvasElement;
+
+  const { config, autorun, task, cycles } = parseUrlConfig();
+
+  window.__LTB__ = {
+    status: 'idle',
+    task,
+    report: null,
+    leakReport: null,
+    error: null,
+  };
+
+  if (!globalThis.crossOriginIsolated) {
+    addBanner(
+      bannerRoot,
+      'Warning: crossOriginIsolated is false. Ensure COOP/COEP headers are enabled for precise memory telemetry.',
+    );
+  }
+
+  const panel = createControlPanel(
+    controlRoot,
+    config,
+    (nextConfig) => {
+      location.assign(buildRunUrl(nextConfig, 'benchmark'));
+    },
+    (nextConfig, requestedCycles) => {
+      location.assign(buildRunUrl(nextConfig, 'leak', requestedCycles));
+    },
+  );
+
+  const liveStats = createStatsView(liveStatsRoot);
+  const frameChart = createFrameChart(chartCanvas);
+  frameChart.draw();
+
+  if (!autorun) {
+    return;
+  }
+
+  window.__LTB__ = {
+    status: 'running',
+    task,
+    report: null,
+    leakReport: null,
+    error: null,
+  };
+  panel.setRunning(true);
+  panel.setStatus(task === 'leak' ? `Leak Test: 0/${cycles}` : 'Running: init', 'running');
+
+  try {
+    const factory = await loadAdapterFactory(config.engine);
+
+    if (task === 'leak') {
+      const leakReport = await runLeakTest(config, factory, renderCanvas, cycles, {
+        onCycle(sample, total) {
+          panel.setStatus(`Leak Test: ${sample.cycle}/${total}`, 'running');
+        },
+      });
+
+      window.__LTB__ = {
+        status: 'done',
+        task,
+        report: null,
+        leakReport,
+        error: null,
+      };
+      panel.setRunning(false);
+      panel.setStatus(`Done (${leakReport.analysis.status.toUpperCase()})`, 'done');
+      createLeakResultsView(resultsRoot, leakReport);
+
+      if (leakReport.analysis.externalRequests.length > 0) {
+        addBanner(
+          bannerRoot,
+          `Warning: ${leakReport.analysis.externalRequests.length} external network request(s) detected: ${leakReport.analysis.externalRequests.join(', ')}`,
+        );
+      }
+      return;
+    }
+
+    let drawStride = 0;
+
+    const report = await runBenchmark(config, factory, renderCanvas, {
+      onStatus(phase, detail) {
+        panel.setStatus(
+          detail ? `${phase}: ${detail}` : phase,
+          phase === 'done' ? 'done' : phase === 'error' ? 'error' : 'running',
+        );
+      },
+      onFrame(intervalMs, cpuMs) {
+        liveStats.pushSample(intervalMs, cpuMs);
+        frameChart.pushSample(intervalMs, cpuMs);
+        drawStride++;
+        if (drawStride % 4 === 0) {
+          frameChart.draw();
+        }
+      },
+    });
+
+    frameChart.draw();
+    window.__LTB__ = {
+      status: 'done',
+      task,
+      report,
+      leakReport: null,
+      error: null,
+    };
+    panel.setRunning(false);
+    panel.setStatus('Done', 'done');
+    createResultsView(resultsRoot, report);
+
+    if (report.externalRequests.length > 0) {
+      addBanner(
+        bannerRoot,
+        `Warning: ${report.externalRequests.length} external network request(s) detected: ${report.externalRequests.join(', ')}`,
+      );
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    window.__LTB__ = {
+      status: 'error',
+      task,
+      report: null,
+      leakReport: null,
+      error: message,
+    };
+    panel.setRunning(false);
+    panel.setStatus('Error', 'error');
+    addBanner(bannerRoot, `Run failed: ${message}`, true);
+  }
+}
+
+void main();

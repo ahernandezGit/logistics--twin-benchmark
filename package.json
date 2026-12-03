@@ -1,0 +1,28 @@
+{
+  "name": "logistics-twin-benchmark",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "build": "pnpm --filter @ltb/web build",
+    "preview": "pnpm --filter @ltb/web preview",
+    "data:build": "pnpm --filter @ltb/data-pipeline build",
+    "data:verify": "pnpm --filter @ltb/data-pipeline verify",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@webgpu/types": "0.1.74",
+    "eslint": "10.16.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

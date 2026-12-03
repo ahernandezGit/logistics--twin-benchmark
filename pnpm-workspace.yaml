@@ -1,0 +1,6 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+  - 'data-pipeline'
+allowBuilds:
+  esbuild: true

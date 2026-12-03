@@ -1,0 +1,275 @@
+{
+  "version": "dataset-v1",
+  "schemaVersion": 1,
+  "assets": [
+    {
+      "id": "rack-a",
+      "source": "generated:@ltb/core",
+      "license": "CC0-1.0",
+      "params": {
+        "levels": 3,
+        "levelHeight": 2,
+        "bayWidth": 2.7,
+        "depth": 1.1
+      },
+      "vertices": 312,
+      "triangles": 156,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/raw/rack-a.glb",
+          "bytes": 11932,
+          "sha256": "e447b764dad49e9a5126a82f42b7e14619e0619d42c5c2e282389cb4500167b6"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/compressed/rack-a.glb",
+          "bytes": 4360,
+          "sha256": "9dcc9c96aeb1eca7a5988faabe090c4cc31215b5eeb8428b494a322c0c3df78e"
+        }
+      }
+    },
+    {
+      "id": "rack-b",
+      "source": "generated:@ltb/core",
+      "license": "CC0-1.0",
+      "params": {
+        "levels": 4,
+        "levelHeight": 1.8,
+        "bayWidth": 2.7,
+        "depth": 1.1
+      },
+      "vertices": 384,
+      "triangles": 192,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/raw/rack-b.glb",
+          "bytes": 14468,
+          "sha256": "4140a35748a1784103d3b4cb0d86a44d3cb7535c419d83760e5b49265617e19c"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/compressed/rack-b.glb",
+          "bytes": 4936,
+          "sha256": "dae252f74e1ea7dbe1def3402f12325a1fa8382b9d5eed89f92b55030a248216"
+        }
+      }
+    },
+    {
+      "id": "rack-c",
+      "source": "generated:@ltb/core",
+      "license": "CC0-1.0",
+      "params": {
+        "levels": 5,
+        "levelHeight": 1.6,
+        "bayWidth": 2.7,
+        "depth": 1.1
+      },
+      "vertices": 456,
+      "triangles": 228,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/raw/rack-c.glb",
+          "bytes": 16972,
+          "sha256": "c53163f26b0331e027e5acc8eab69ff79bb075e6f4254f97485f599d33ed503c"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/compressed/rack-c.glb",
+          "bytes": 5312,
+          "sha256": "a6e01d745baa4a2492cc5e7be36276cdcd321d4f027f2b04f0c1da0ea97944c9"
+        }
+      }
+    },
+    {
+      "id": "rack-d",
+      "source": "generated:@ltb/core",
+      "license": "CC0-1.0",
+      "params": {
+        "levels": 6,
+        "levelHeight": 1.5,
+        "bayWidth": 2.7,
+        "depth": 1.1
+      },
+      "vertices": 528,
+      "triangles": 264,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/raw/rack-d.glb",
+          "bytes": 19492,
+          "sha256": "b8df8d7ca21cfdf26bbb401ea6149bc466691d0211d4d9f484bea230d1e015d8"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/compressed/rack-d.glb",
+          "bytes": 5848,
+          "sha256": "ef4abe1a14a59ccdda89690f046c3ce7886188a50cc2fd02d60f762e6215299a"
+        }
+      }
+    },
+    {
+      "id": "pallet",
+      "source": "generated:@ltb/core",
+      "license": "CC0-1.0",
+      "params": {
+        "width": 1.2,
+        "height": 0.144,
+        "depth": 0.8
+      },
+      "vertices": 408,
+      "triangles": 204,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/raw/pallet.glb",
+          "bytes": 15316,
+          "sha256": "bd617a3f370fa30b72066e935e806e9c07003efce0b5d3abcc5429813b305a75"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/compressed/pallet.glb",
+          "bytes": 5160,
+          "sha256": "9f05d08932d76c15b1dc536cfb8d00f05ce78c67ed729ce09d7da24abe5dc983"
+        }
+      }
+    },
+    {
+      "id": "cargo",
+      "source": "polyhaven:wooden_crate_02",
+      "license": "CC0-1.0",
+      "params": {
+        "variant": "1k-normalized",
+        "scale": 0.92
+      },
+      "vertices": 3719,
+      "triangles": 5176,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/raw/cargo.glb",
+          "bytes": 151124,
+          "sha256": "ba9fe8b417e8f91ae95c39d94c4021cbcc18a91b5eb1b8cb0f4b489aa2c86096"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/compressed/cargo.glb",
+          "bytes": 56524,
+          "sha256": "50b551eaa4545cd7a240cebbe3510ce80c7a4c8a55562267437dee1f0c65fda4"
+        }
+      }
+    }
+  ],
+  "textures": [
+    {
+      "id": "cargo-albedo",
+      "source": "polyhaven:wooden_crate_02/Diffuse",
+      "license": "CC0-1.0",
+      "colorSpace": "srgb",
+      "width": 512,
+      "height": 512,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/textures/raw/cargo-albedo.png",
+          "bytes": 568501,
+          "sha256": "160055a5acf2b06a891195e7a16fe4f8d9831c022edcc65040da47544bf4fbaf"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/textures/compressed/cargo-albedo.ktx2",
+          "bytes": 337057,
+          "sha256": "3a2df3c57e1afd85d270723b19eba42f13d4af5da264f70f6b080ea9bf157fa5"
+        }
+      }
+    },
+    {
+      "id": "cargo-normal",
+      "source": "polyhaven:wooden_crate_02/nor_gl",
+      "license": "CC0-1.0",
+      "colorSpace": "linear",
+      "width": 512,
+      "height": 512,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/textures/raw/cargo-normal.png",
+          "bytes": 411980,
+          "sha256": "22978b9dbbec838753165a6baa6999850b8805d38e69886785155ef4b5ff9468"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/textures/compressed/cargo-normal.ktx2",
+          "bytes": 284871,
+          "sha256": "69c7b6960fd714401c2bb6b131a685bb772411db44848eafd44f30c0e92a255e"
+        }
+      }
+    },
+    {
+      "id": "floor-albedo",
+      "source": "polyhaven:concrete_floor_02/Diffuse",
+      "license": "CC0-1.0",
+      "colorSpace": "srgb",
+      "width": 512,
+      "height": 512,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/textures/raw/floor-albedo.png",
+          "bytes": 604862,
+          "sha256": "e74892378f1c2c53bfbe7f4f13b274063b30dfec65e902f6ff27fdb424ada7bf"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/textures/compressed/floor-albedo.ktx2",
+          "bytes": 335326,
+          "sha256": "25995c0310171c964fd37624bf1de9a3f6e7d88f2ed7fc2fc4ada3be24c6e5d7"
+        }
+      }
+    },
+    {
+      "id": "floor-normal",
+      "source": "polyhaven:concrete_floor_02/nor_gl",
+      "license": "CC0-1.0",
+      "colorSpace": "linear",
+      "width": 512,
+      "height": 512,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/textures/raw/floor-normal.png",
+          "bytes": 483677,
+          "sha256": "c9ea9762045cbdcfbf95341b4c1c48c18f92938665b86460d2dfdd418f932055"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/textures/compressed/floor-normal.ktx2",
+          "bytes": 295118,
+          "sha256": "2aaccfbe6445f3d91e386f4a2451b9dd506023145dfacdd228157dddd6025489"
+        }
+      }
+    },
+    {
+      "id": "rack-albedo",
+      "source": "polyhaven:blue_metal_plate/Diffuse",
+      "license": "CC0-1.0",
+      "colorSpace": "srgb",
+      "width": 512,
+      "height": 512,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/textures/raw/rack-albedo.png",
+          "bytes": 355640,
+          "sha256": "b808ae622c159d0247493d0154a41762db611be6dacc3e734fece3349e8475cd"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/textures/compressed/rack-albedo.ktx2",
+          "bytes": 316425,
+          "sha256": "21dd7cf44eef01f4e5eeb991db60fcee3b5b9c261fd0ecbe2058d2b190ad4360"
+        }
+      }
+    },
+    {
+      "id": "rack-normal",
+      "source": "polyhaven:blue_metal_plate/nor_gl",
+      "license": "CC0-1.0",
+      "colorSpace": "linear",
+      "width": 512,
+      "height": 512,
+      "files": {
+        "raw": {
+          "path": "/assets/dataset-v1/textures/raw/rack-normal.png",
+          "bytes": 180333,
+          "sha256": "6f0e768d1cffe88801aaf97057ff98506b783ad13b90c555e3b270c4f646bfbd"
+        },
+        "compressed": {
+          "path": "/assets/dataset-v1/textures/compressed/rack-normal.ktx2",
+          "bytes": 207247,
+          "sha256": "f4f36caafb5a513fd613873033c9fe1bc571fae16f7fbe523afe4670b8deb312"
+        }
+      }
+    }
+  ]
+}
