@@ -1,18 +1,91 @@
+<div align="center">
+
 # Logistics Twin Benchmark
 
-> **Status:** `v0.2` (Dynamic Operations, WebGPU Compute Flood Stress & GPU Timestamps)
+**An open, deterministic, zero-CDN WebGPU & WebGL2 benchmark comparing Three.js and Babylon.js in an Industrial Logistics Digital Twin.**
 
-An open, deterministic, and reproducible Web 3D benchmark comparing **Three.js** (`WebGPURenderer`) and **Babylon.js** (`WebGPUEngine` / `Engine`) in a realistic **Industrial Logistics Digital Twin** scenario.
+[![Release](https://img.shields.io/badge/release-v0.2-38bdf8?style=flat-square)](https://github.com/ahernandezGit/logistics--twin-benchmark)
+[![Three.js](https://img.shields.io/badge/Three.js-r187%20WebGPU-049ef4?style=flat-square)](https://threejs.org/)
+[![Babylon.js](https://img.shields.io/badge/Babylon.js-9.38%20WebGPU-f97316?style=flat-square)](https://www.babylonjs.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](./LICENSE)
+[![Dataset: CC0-1.0](https://img.shields.io/badge/Dataset-CC0--1.0-a855f7?style=flat-square)](./docs/METHODOLOGY.md)
 
-Built with **engineering trade-offs** in mind: rather than declaring a single "winner", this framework produces auditable telemetry across frame-time percentiles (`P50` / `P95` / `P99` / `1% Low`), GPU pass timestamp queries (`gpuComputeMs` / `gpuRenderMs`), Time to First Frame (TTFF), CPU encoding cost, estimated GPU footprint, and heap memory behavior.
+<br />
+
+<img src="./docs/media/flood-stress-demo.gif" alt="WebGPU Compute Flood Stress — 50,000 zero-copy GPU particles colliding with 120 PBR warehouse racks and 16 moving forklifts" width="100%" />
+
+*Live WebGPU capture (`flood-stress` mode): 50,000 zero-copy GPU compute particles colliding with a `64×16×64` static rack voxel grid and 16 patrolling forklifts across 120 PBR-textured warehouse racks (`5.16M` triangles).*
+
+</div>
+
+---
+
+## Why Logistics Twin Benchmark?
+
+Most Web 3D benchmarks declare a single "FPS winner" on synthetic spinning cubes while ignoring VSync clamping, shader warm-up bias, asset compression, GPU pass timing, and memory leaks.
+
+**Logistics Twin Benchmark** is built around **engineering trade-offs** and **reproducible telemetry**:
+- **Engine-agnostic ground truth (`@ltb/core`)**: One deterministic PRNG (`splitmix32` + `sfc32`) generates identical warehouse layouts, instance transforms, triangle counts, and fixed-step (`60 Hz`) forklift trajectories for both engines.
+- **Zero-copy WebGPU Compute -> Render**: In `flood-stress` mode, particle positions stay strictly on the GPU (`StorageBuffer` -> instanced vertex shader) with zero CPU readbacks, supporting both **idiomatic** shaders (Three.js TSL vs. Babylon.js WGSL) and a **verbatim shared WGSL physics kernel** (`wgslFn` vs. `ComputeShader`).
+- **Honest GPU & CPU telemetry**: Non-blocking WebGPU `timestamp-query` measurements for `gpuComputeMs` and `gpuRenderMs` (reporting `N/A` if unsupported by hardware/driver — never estimated), alongside `P50` / `P95` / `P99` / `1% Low`, TTFF, and a `10×` mount/dispose memory leak test.
+- **100% self-contained (`0` external requests)**: All Meshopt, KTX2/Basis Universal, `glslang`, and `twgsl` decoders are vendored locally under `apps/web/public/vendor/` with `COOP`/`COEP` headers enabled.
+- **Interactive Explore Mode**: Inspect any scenario live with mouse orbit, pan, zoom, and camera reset without contaminating deterministic benchmark runs.
+
+---
+
+## Engine Parity (Three.js vs. Babylon.js)
+
+<div align="center">
+  <img src="./docs/media/engine-parity.png" alt="Side-by-side comparison of Three.js r187 WebGPU (shared-wgsl) and Babylon.js 9.38 WebGPU (WGSL) rendering the exact same warehouse digital twin and 50,000 flood particles" width="100%" />
+</div>
+
+Both engines render the exact same `SceneDescription` in a right-handed Y-up coordinate system (`useRightHandedSystem = true` in Babylon.js), isolated to **one engine per page** via dynamic imports so heap, shader caches, and WebGPU devices never cross-contaminate.
+
+---
+
+## Scene Modes & Geometry Strategies
 
 ### Scene Modes
-- **`baseline`**: Static high-density warehouse digital twin (orbital camera fixed, instanced static racks/pallets/cargo).
-- **`operation` (Mode 1)**: Deterministic smooth orbital camera sweeping the warehouse plus animated instanced forklifts/AGVs (`forkliftCount`) patrolling aisles at `60 Hz` fixed-step.
-- **`flood-stress` (Mode 2, WebGPU-only)**: Zero-copy GPU particle flood simulation (`Compute` -> `Render` via shared `StorageBuffer`s) colliding with static rack voxel occupancy (`64×16×64`) and dynamic forklift obstacles, supporting both `'idiomatic'` (Three.js TSL vs. Babylon.js WGSL) and `'shared-wgsl'` (`wgslFn` vs. `ComputeShader`) kernels.
 
-### Automation URL Parameters
-`/?engine=three|babylon&backend=webgpu|webgl2&mode=baseline|operation|flood-stress&shader=idiomatic|shared-wgsl&strategy=parametric|static-mesh&compression=raw|compressed&racks=400&forklifts=16&particles=50000&seed=42&warmup=2&measure=10&task=benchmark|leak|explore&autorun=1`
+| Mode | Backends | Workload | What It Stresses |
+| :--- | :--- | :--- | :--- |
+| **`baseline`** | WebGPU, WebGL2 | Static warehouse racks, pallets, cargo & fixed camera | Static instancing throughput, draw-call batching, TTFF & upload cost |
+| **`operation`** | WebGPU, WebGL2 | Smooth orbital camera + animated forklifts patrolling aisles (`60 Hz`) | Per-frame dynamic matrix uploads (`InstancedMesh` / `ThinInstance`) & frustum-wide visibility |
+| **`flood-stress`** | **WebGPU only** | Zero-copy GPU particle flood (`16k`–`250k` particles) colliding with static rack voxels & dynamic forklifts | WebGPU Compute pipelines, `StorageBuffer` -> vertex sharing, `idiomatic` TSL vs. `shared-wgsl` kernels |
+
+### Geometry & Asset Strategies
+
+| Strategy | Assets & Textures | Purpose |
+| :--- | :--- | :--- |
+| **`parametric`** | Pure procedural racks, pallets, cargo & forklifts | Zero-fetch baseline isolating pure draw/transform cost |
+| **`static-mesh` (`raw`)** | Uncompressed GLBs + `512×512` PNG PBR maps (CC0 Poly Haven) | Baseline GLB parse & uncompressed VRAM/upload cost |
+| **`static-mesh` (`compressed`)** | `KHR_mesh_quantization` + `EXT_meshopt_compression` GLBs (**-64.2%**) + UASTC/Zstd KTX2 textures (**-34.8%** disk, **4×** less VRAM) | Real-world compressed asset & GPU transcoding trade-offs |
+| **`hybrid-splat`** *(v0.3 roadmap)* | 3D Gaussian Splatting + Radix Sort in GPU | Upcoming v0.3 hybrid digital twin workload |
+
+---
+
+## Telemetry Dashboard & Interactive Exploration
+
+<div align="center">
+  <img src="./docs/media/ui-telemetry.png" alt="Logistics Twin Benchmark web UI showing control panel, 3D WebGPU viewport, live frame-time chart, and detailed GPU/CPU/TTFF/memory result cards" width="96%" />
+</div>
+
+Every benchmark run produces a structured, exportable JSON report (`Export JSON`) covering:
+- **Frame Interval (`rAF`)** & **CPU Frame (`sync + render`)**: Mean, `P50`, `P95`, `P99`, `1% Low` (ms & FPS), Min/Max.
+- **GPU Compute Pass** & **GPU Render Pass**: Asynchronous WebGPU `timestamp-query` percentiles (or `N/A` when unavailable).
+- **Load & TTFF Breakdown**: Adapter init, asset fetch, scene build, GLB parse, buffer upload, shader precompilation, and Time to First Frame.
+- **Ground Truth & Hygiene**: Authoritative instance/triangle counts, estimated GPU bytes, JS heap & `measureUserAgentSpecificMemory()`, `crossOriginIsolated`, GPU adapter info, and `externalRequests` verification.
+
+### Interactive `Explore Scene` Controls
+
+Click **Explore Scene** in the control panel (or pass `task=explore&autorun=1`) to navigate any mode freely in real time:
+
+| Input | Action |
+| :--- | :--- |
+| **Left-drag** | Orbit camera around warehouse |
+| **Right-drag / Middle-drag / `Shift` + Left-drag** | Pan camera target |
+| **Mouse Wheel** | Smooth zoom (`3 m` – `250 m`) |
+| **Double-click** (or **Reset Camera**) | Reset to initial overview |
 
 ---
 
@@ -27,7 +100,7 @@ Built with **engineering trade-offs** in mind: rather than declaring a single "w
 # 1. Install workspace dependencies
 pnpm install
 
-# 2. Generate and verify the deterministic dataset-v1 GLB assets
+# 2. Generate and verify the deterministic dataset-v1 GLB & KTX2 assets
 pnpm data:build
 pnpm data:verify
 
@@ -39,26 +112,63 @@ pnpm test
 # 4. Build and launch the production preview (required for valid benchmarks)
 pnpm build
 pnpm preview
+
+# 5. (Optional) Run the automated Playwright WebGPU E2E suite in Chrome
+pnpm e2e
+```
+
+### Automation URL Parameters
+
+Every configuration can be launched headlessly or shared directly via URL:
+
+```text
+/?engine=three|babylon
+  &backend=webgpu|webgl2
+  &mode=baseline|operation|flood-stress
+  &shader=idiomatic|shared-wgsl
+  &strategy=parametric|static-mesh
+  &compression=raw|compressed
+  &racks=400
+  &forklifts=16
+  &particles=50000
+  &seed=42
+  &warmup=2
+  &measure=10
+  &task=benchmark|leak|explore
+  &autorun=1
 ```
 
 ---
 
 ## Architecture Overview
 
-- `packages/core` (`@ltb/core`): Engine-agnostic PRNG, warehouse layout generator, `SceneDescription` builder, `EngineAdapter` contract, ring-buffer statistics, and benchmark runner.
-- `packages/adapter-three` (`@ltb/adapter-three`): Idiomatic Three.js `WebGPURenderer` adapter (`InstancedMesh`, `matrixAutoUpdate = false`).
-- `packages/adapter-babylon` (`@ltb/adapter-babylon`): Idiomatic Babylon.js `WebGPUEngine` / `Engine` adapter (`ThinInstance`, `freezeWorldMatrix`, `useRightHandedSystem = true`).
-- `packages/ui` (`@ltb/ui`): Dependency-free Vanilla TypeScript control panel, live Canvas 2D frame-time chart, and JSON report exporter.
-- `data-pipeline` (`@ltb/data-pipeline`): Deterministic offline GLB baking and SHA-256 manifest verification.
-- `apps/web` (`@ltb/web`): Vite application configured with `COOP`/`COEP` headers and single-engine dynamic loading per run.
+```text
+├── packages/
+│   ├── core/             # @ltb/core — PRNG, layout, SceneDescription, simulation, flood WGSL, orbit camera, runner & leak test
+│   ├── adapter-three/    # @ltb/adapter-three — Three.js WebGPURenderer, TSL / wgslFn flood pass, GPU timestamps
+│   ├── adapter-babylon/  # @ltb/adapter-babylon — Babylon.js WebGPUEngine / Engine, ComputeShader + WGSL ShaderMaterial
+│   └── ui/               # @ltb/ui — Zero-dependency Vanilla TS control panel, Canvas 2D chart & JSON exporter
+├── data-pipeline/        # @ltb/data-pipeline — Deterministic GLB + Meshopt + KTX2 baking & SHA-256 verification
+├── apps/web/             # @ltb/web — Vite 8 app with COOP/COEP headers & single-engine dynamic loading
+├── e2e/                  # Playwright Chrome WebGPU parity, leak-test & interactive explore E2E tests
+└── docs/                 # Methodology, ADRs & captured media assets
+```
+
+---
+
+## Roadmap
+
+- [x] **v0.1** — Controlled baseline, `parametric` vs. `static-mesh` (raw + Meshopt/KTX2), CC0 Poly Haven dataset, `10×` leak test, zero-CDN vendoring, Playwright E2E.
+- [x] **v0.2** — Mode 1 (`operation`: orbital camera + animated forklifts), Mode 2 (`flood-stress`: zero-copy WebGPU compute flood with `idiomatic` vs. `shared-wgsl`), non-blocking GPU timestamp queries, and interactive `Explore Scene` mode.
+- [ ] **v0.3** — `hybrid-splat` (3D Gaussian Splatting + GPU Radix Sort) and multi-hardware comparative report.
 
 ---
 
 ## Documentation
 
-- [Benchmark Methodology](./docs/METHODOLOGY.md) — Metric definitions, execution phases, Chromium flags, and known asymmetries.
-- [Architecture Decision Records](./docs/DECISIONS.md) — Rationale behind core contracts, asset strategy, and isolation guarantees.
-- [Project Context (PT-BR)](./CONTEXT.MD) — Full strategic specification and milestone roadmap (`v0.1` -> `v0.3`).
+- [Benchmark Methodology](./docs/METHODOLOGY.md) — Metric definitions, execution phases, Chromium flags, bundle sizes, and known engine asymmetries.
+- [Architecture Decision Records](./docs/DECISIONS.md) — ADRs `001`–`019` documenting core contracts, asset pipeline, zero-copy compute, and timestamp query design.
+- [Project Context (PT-BR)](./CONTEXT.MD) — Full strategic specification and roadmap (`v0.1` -> `v0.3`).
 
 ---
 
