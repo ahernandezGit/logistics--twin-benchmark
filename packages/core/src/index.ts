@@ -13,3 +13,5 @@ export * from './stats';
 export * from './report';
 export * from './runner';
 export * from './leak-test';
+export * from './orbit-camera';
+export * from './explore';

@@ -17,6 +17,7 @@ export function createControlPanel(
   initialConfig: BenchmarkConfig,
   onRun: (config: BenchmarkConfig) => void,
   onRunLeak?: (config: BenchmarkConfig, cycles: number) => void,
+  onExplore?: (config: BenchmarkConfig) => void,
 ): ControlPanelHandle {
   root.innerHTML = '';
 
@@ -244,12 +245,18 @@ export function createControlPanel(
   leakBtn.setAttribute('data-ltb-run-leak', '1');
   leakBtn.textContent = 'Run 10× Leak Test';
 
+  const exploreBtn = document.createElement('button');
+  exploreBtn.type = 'button';
+  exploreBtn.className = 'ltb-explore-btn';
+  exploreBtn.setAttribute('data-ltb-explore', '1');
+  exploreBtn.textContent = 'Explore Scene';
+
   const runBtn = document.createElement('button');
   runBtn.type = 'submit';
   runBtn.className = 'ltb-run-btn';
   runBtn.textContent = 'Run Benchmark';
 
-  actionsWrap.append(leakBtn, runBtn);
+  actionsWrap.append(leakBtn, exploreBtn, runBtn);
   checksRow.append(liveUiLabel, snapshotLabel, actionsWrap);
   form.appendChild(checksRow);
 
@@ -307,12 +314,19 @@ export function createControlPanel(
     }
   });
 
+  exploreBtn.addEventListener('click', () => {
+    if (onExplore) {
+      onExplore(readConfig());
+    }
+  });
+
   root.appendChild(form);
 
   return {
     setRunning(running, statusText) {
       runBtn.disabled = running;
       leakBtn.disabled = running;
+      exploreBtn.disabled = running;
       if (statusText !== undefined) {
         badge.textContent = statusText;
       }

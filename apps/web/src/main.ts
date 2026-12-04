@@ -2,6 +2,7 @@ import './style.css';
 import {
   runBenchmark,
   runLeakTest,
+  startExploreSession,
   type AdapterFactory,
   type Backend,
   type BenchmarkConfig,
@@ -18,7 +19,7 @@ import {
   createStatsView,
 } from '@ltb/ui';
 
-type RunTask = 'benchmark' | 'leak';
+type RunTask = 'benchmark' | 'leak' | 'explore';
 
 function parseUrlConfig(): {
   config: BenchmarkConfig;
@@ -88,7 +89,9 @@ function parseUrlConfig(): {
   const liveUi = params.get('liveUi') !== '0';
   const snapshotRendering = params.get('snapshot') === '1';
   const autorun = params.get('autorun') === '1';
-  const task: RunTask = params.get('task') === 'leak' ? 'leak' : 'benchmark';
+  const rawTask = params.get('task');
+  const task: RunTask =
+    rawTask === 'leak' ? 'leak' : rawTask === 'explore' ? 'explore' : 'benchmark';
   const cycles = Math.min(
     50,
     Math.max(2, Math.floor(Number(params.get('cycles')) || 10)),
@@ -152,6 +155,8 @@ function buildRunUrl(
   if (task === 'leak') {
     params.set('task', 'leak');
     params.set('cycles', String(cycles));
+  } else if (task === 'explore') {
+    params.set('task', 'explore');
   }
   params.set('autorun', '1');
   return `${location.pathname}?${params.toString()}`;
@@ -179,6 +184,7 @@ function addBanner(root: HTMLElement, message: string, isError = false): void {
 async function main(): Promise<void> {
   const bannerRoot = document.getElementById('banner-root')!;
   const controlRoot = document.getElementById('control-root')!;
+  const exploreRoot = document.getElementById('explore-root')!;
   const liveStatsRoot = document.getElementById('live-stats-root')!;
   const resultsRoot = document.getElementById('results-root')!;
   const renderCanvas = document.getElementById('render-canvas') as HTMLCanvasElement;
@@ -210,6 +216,9 @@ async function main(): Promise<void> {
     (nextConfig, requestedCycles) => {
       location.assign(buildRunUrl(nextConfig, 'leak', requestedCycles));
     },
+    (nextConfig) => {
+      location.assign(buildRunUrl(nextConfig, 'explore'));
+    },
   );
 
   const liveStats = createStatsView(liveStatsRoot);
@@ -228,10 +237,87 @@ async function main(): Promise<void> {
     error: null,
   };
   panel.setRunning(true);
-  panel.setStatus(task === 'leak' ? `Leak Test: 0/${cycles}` : 'Running: init', 'running');
+  panel.setStatus(
+    task === 'leak'
+      ? `Leak Test: 0/${cycles}`
+      : task === 'explore'
+        ? 'Explore: init'
+        : 'Running: init',
+    'running',
+  );
 
   try {
     const factory = await loadAdapterFactory(config.engine);
+
+    if (task === 'explore') {
+      let drawStride = 0;
+      const session = await startExploreSession(config, factory, renderCanvas, {
+        onStatus(detail) {
+          panel.setStatus(detail, 'running');
+        },
+        onFrame(intervalMs, cpuMs) {
+          liveStats.pushSample(intervalMs, cpuMs);
+          frameChart.pushSample(intervalMs, cpuMs);
+          drawStride++;
+          if (drawStride % 4 === 0) {
+            frameChart.draw();
+          }
+        },
+      });
+
+      const bar = document.createElement('section');
+      bar.className = 'ltb-explore-bar';
+      const legend = document.createElement('span');
+      legend.className = 'ltb-explore-legend';
+      legend.textContent =
+        'Left-drag: Orbit · Right/Shift-drag: Pan · Scroll: Zoom · Double-click: Reset';
+
+      const controls = document.createElement('div');
+      controls.className = 'ltb-explore-actions';
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'ltb-leak-btn';
+      resetBtn.setAttribute('data-ltb-explore-reset', '1');
+      resetBtn.textContent = 'Reset Camera';
+      resetBtn.addEventListener('click', () => {
+        session.resetCamera();
+      });
+
+      const stopBtn = document.createElement('button');
+      stopBtn.type = 'button';
+      stopBtn.className = 'ltb-explore-btn';
+      stopBtn.setAttribute('data-ltb-explore-stop', '1');
+      stopBtn.textContent = 'Stop Explore';
+      stopBtn.addEventListener('click', async () => {
+        stopBtn.disabled = true;
+        resetBtn.disabled = true;
+        await session.stop();
+        window.__LTB__ = {
+          status: 'done',
+          task,
+          report: null,
+          leakReport: null,
+          error: null,
+        };
+        panel.setRunning(false);
+        panel.setStatus('Stopped', 'done');
+        bar.remove();
+      });
+
+      controls.append(resetBtn, stopBtn);
+      bar.append(legend, controls);
+      exploreRoot.replaceChildren(bar);
+
+      window.addEventListener(
+        'beforeunload',
+        () => {
+          void session.stop();
+        },
+        { once: true },
+      );
+      return;
+    }
 
     if (task === 'leak') {
       const leakReport = await runLeakTest(config, factory, renderCanvas, cycles, {

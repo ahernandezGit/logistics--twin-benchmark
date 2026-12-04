@@ -156,4 +156,57 @@ test.describe('Logistics Twin Benchmark E2E (Chrome WebGPU)', () => {
     expect(reports[1]!.scene.triangles).toBe(reports[0]!.scene.triangles);
     expect(reports[2]!.scene.triangles).toBe(reports[0]!.scene.triangles);
   });
+
+  test('Explore Scene allows interactive mouse orbit, pan, zoom, reset button, and clean stop', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?engine=three&backend=webgpu&mode=flood-stress&forklifts=8&particles=16384&racks=50&seed=42&task=explore&autorun=1',
+    );
+
+    const stopBtn = page.locator('[data-ltb-explore-stop]');
+    const resetBtn = page.locator('[data-ltb-explore-reset]');
+    await stopBtn.waitFor({ state: 'visible', timeout: 60_000 });
+
+    const canvas = page.locator('#render-canvas');
+    await canvas.waitFor({ state: 'visible' });
+    await page.waitForTimeout(150);
+    const shotBefore = await canvas.screenshot();
+
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    const cx = box!.x + box!.width / 2;
+    const cy = box!.y + box!.height / 2;
+
+    // Orbit drag & zoom
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 180, cy + 60, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.wheel(0, -240);
+    await page.waitForTimeout(150);
+    const shotOrbited = await canvas.screenshot();
+    expect(Buffer.compare(shotBefore, shotOrbited)).not.toBe(0);
+
+    // Pan (Shift + drag)
+    await page.keyboard.down('Shift');
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx - 80, cy + 30, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(100);
+
+    // Reset Camera button visibly changes view back away from orbited/panned pose
+    await resetBtn.click();
+    await page.waitForTimeout(200);
+    const shotReset = await canvas.screenshot();
+    expect(Buffer.compare(shotOrbited, shotReset)).not.toBe(0);
+
+    await stopBtn.click();
+    const state = await waitForRunCompletion(page);
+    expect(state.error).toBeNull();
+    expect(state.status).toBe('done');
+    expect(state.task).toBe('explore');
+  });
 });

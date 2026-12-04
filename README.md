@@ -12,7 +12,7 @@ Built with **engineering trade-offs** in mind: rather than declaring a single "w
 - **`flood-stress` (Mode 2, WebGPU-only)**: Zero-copy GPU particle flood simulation (`Compute` -> `Render` via shared `StorageBuffer`s) colliding with static rack voxel occupancy (`64×16×64`) and dynamic forklift obstacles, supporting both `'idiomatic'` (Three.js TSL vs. Babylon.js WGSL) and `'shared-wgsl'` (`wgslFn` vs. `ComputeShader`) kernels.
 
 ### Automation URL Parameters
-`/ ?engine=three|babylon &backend=webgpu|webgl2 &mode=baseline|operation|flood-stress &shader=idiomatic|shared-wgsl &strategy=parametric|static-mesh &compression=raw|compressed &racks=400 &forklifts=16 &particles=50000 &seed=42 &warmup=2 &measure=10 &autorun=1`
+`/?engine=three|babylon&backend=webgpu|webgl2&mode=baseline|operation|flood-stress&shader=idiomatic|shared-wgsl&strategy=parametric|static-mesh&compression=raw|compressed&racks=400&forklifts=16&particles=50000&seed=42&warmup=2&measure=10&task=benchmark|leak|explore&autorun=1`
 
 ---
 
