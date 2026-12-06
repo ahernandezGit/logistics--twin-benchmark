@@ -12,9 +12,10 @@
 
 <br />
 
-<img src="./docs/media/flood-stress-orbit-180.gif" alt="WebGPU Compute Flood Stress — 50,000 zero-copy GPU particles colliding with 120 PBR warehouse racks and 16 moving forklifts" width="100%" />
+<img src="./docs/media/flood-stress-orbit-180.gif" alt="WebGPU Compute Flood Stress — 250,000 zero-copy GPU particles colliding with 400 PBR warehouse racks and 16 moving forklifts" width="100%" />
 
-*Live WebGPU capture (`flood-stress` · `showcase` preset): offline IBL, `2048×2048` PCF soft shadows, cutaway industrial warehouse shell, 120 PBR-textured racks, 16 patrolling forklifts, and 50,000 zero-copy Fresnel fluid droplets (`5.56M` triangles).*
+*Live WebGPU capture (`flood-stress` · `showcase` preset): offline IBL, `2048×2048` PCF soft shadows, cutaway industrial warehouse shell, 400 PBR-textured racks, 16 patrolling forklifts, and 250,000 zero-copy Fresnel fluid droplets.*
+[▶ Live demo — try this flood-stress scene](https://logistics--twin-benchmark.pages.dev/?engine=three&backend=webgpu&mode=flood-stress&visual=showcase&shader=idiomatic&particles=250000&forklifts=16&strategy=static-mesh&compression=compressed&racks=400&seed=42&warmup=2&measure=10&liveUi=1&task=explore&autorun=1)
 
 </div>
 
