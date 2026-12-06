@@ -5,6 +5,7 @@ import type {
   GeometryStrategy,
   SceneMode,
   ShaderMode,
+  VisualPreset,
 } from '@ltb/core';
 
 export interface ControlPanelHandle {
@@ -82,6 +83,15 @@ export function createControlPanel(
     <option value="shared-wgsl">Shared WGSL Kernel (wgslFn)</option>
   `;
   shaderSelect.value = initialConfig.shaderMode;
+
+  // Visual preset select
+  const visualSelect = document.createElement('select');
+  visualSelect.name = 'visual';
+  visualSelect.innerHTML = `
+    <option value="baseline">Baseline (Pure Benchmark)</option>
+    <option value="showcase">Showcase (IBL + Shadows + Fluid)</option>
+  `;
+  visualSelect.value = initialConfig.visualPreset;
 
   // Strategy select
   const strategySelect = document.createElement('select');
@@ -169,6 +179,7 @@ export function createControlPanel(
     makeField('Engine', engineSelect),
     makeField('Backend', backendSelect),
     makeField('Scene Mode', modeSelect),
+    makeField('Visual Preset', visualSelect),
     makeField('Geometry Strategy', strategySelect),
     makeField('Compression (GLB)', compressionSelect),
     makeField('Rack Count (1-5000)', rackInput),
@@ -275,6 +286,7 @@ export function createControlPanel(
         ? Math.max(1024, Math.floor(Number(particleSelect.value) || 50000))
         : 0;
     const shaderMode = shaderSelect.value as ShaderMode;
+    const visualPreset = visualSelect.value as VisualPreset;
     const seed = Math.floor(Number(seedInput.value) || 42);
     const warmupSeconds = Math.max(0, Number(warmupInput.value) || 0);
     const measureSeconds = Math.max(1, Number(measureInput.value) || 10);
@@ -285,6 +297,7 @@ export function createControlPanel(
       backend: (sceneMode === 'flood-stress' ? 'webgpu' : backendSelect.value) as Backend,
       sceneMode,
       shaderMode,
+      visualPreset,
       geometryStrategy: strategySelect.value as GeometryStrategy,
       compression: compressionSelect.value as Compression,
       rackCount,

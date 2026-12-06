@@ -75,6 +75,7 @@ export async function startExploreSession(
       width: config.width,
       height: config.height,
       shaderMode: config.shaderMode,
+      visualPreset: config.visualPreset,
       engineOptions: config.engineOptions,
     });
 

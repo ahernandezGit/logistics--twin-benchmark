@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -65,6 +66,7 @@ export class ThreeAdapter implements EngineAdapter {
   private geometries: THREE.BufferGeometry[] = [];
   private materials: THREE.Material[] = [];
   private textures: THREE.Texture[] = [];
+  private envRenderTarget: THREE.RenderTarget | null = null;
   private forkliftMesh: THREE.InstancedMesh | null = null;
   private floodPass: ThreeFloodPass | null = null;
   private lastGpuComputeMs = Number.NaN;
@@ -99,7 +101,11 @@ export class ThreeAdapter implements EngineAdapter {
     renderer.setSize(opts.width, opts.height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = opts.visualPreset === 'showcase' ? 1.1 : 1.0;
+    renderer.shadowMap.enabled = opts.visualPreset === 'showcase';
+    if (opts.visualPreset === 'showcase') {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
 
     this.renderer = renderer;
 
@@ -179,8 +185,21 @@ export class ThreeAdapter implements EngineAdapter {
       throw new Error('ThreeAdapter.init() must be called before loadScene()');
     }
 
+    const isShowcase = sceneDesc.visualPreset === 'showcase';
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
+    scene.background = new THREE.Color(isShowcase ? 0x162033 : 0x0f172a);
+    if (isShowcase) {
+      scene.fog = new THREE.FogExp2(0x162033, 0.0042);
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new RoomEnvironment();
+      const envRT = pmrem.fromScene(envScene, 0.04);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.9;
+      envScene.dispose();
+      pmrem.dispose();
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = envRT;
+    }
 
     const cam = sceneDesc.camera;
     const camera = new THREE.PerspectiveCamera(
@@ -195,15 +214,46 @@ export class ThreeAdapter implements EngineAdapter {
     camera.updateMatrix();
 
     const [sx, sy, sz] = sceneDesc.lighting.sunDirection;
-    const sun = new THREE.DirectionalLight(0xffffff, sceneDesc.lighting.sunIntensity);
-    sun.position.set(sx * 100, sy * 100, sz * 100);
+    const sun = new THREE.DirectionalLight(
+      isShowcase ? 0xfff6e5 : 0xffffff,
+      sceneDesc.lighting.sunIntensity,
+    );
+    const refBounds = sceneDesc.batches[0]?.bounds;
+    const centerX = refBounds ? (refBounds.min[0] + refBounds.max[0]) / 2 : 0;
+    const centerZ = refBounds ? (refBounds.min[2] + refBounds.max[2]) / 2 : 0;
+    sun.position.set(centerX + sx * 70, sy * 70, centerZ + sz * 70);
+    sun.target.position.set(centerX, 0, centerZ);
+    sun.target.updateMatrixWorld();
+    scene.add(sun.target);
+    if (isShowcase) {
+      const halfSpan = refBounds
+        ? Math.max(
+            24,
+            Math.max(
+              Math.abs(refBounds.max[0] - refBounds.min[0]),
+              Math.abs(refBounds.max[2] - refBounds.min[2]),
+            ) * 0.65,
+          )
+        : 45;
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.near = 5;
+      sun.shadow.camera.far = 200;
+      sun.shadow.camera.left = -halfSpan;
+      sun.shadow.camera.right = halfSpan;
+      sun.shadow.camera.top = halfSpan;
+      sun.shadow.camera.bottom = -halfSpan;
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.03;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
     sun.matrixAutoUpdate = false;
     sun.updateMatrix();
     scene.add(sun);
 
     const hemi = new THREE.HemisphereLight(
       0xe2e8f0,
-      0x334155,
+      isShowcase ? 0x263244 : 0x334155,
       sceneDesc.lighting.ambientIntensity,
     );
     hemi.matrixAutoUpdate = false;
@@ -243,6 +293,16 @@ export class ThreeAdapter implements EngineAdapter {
         roughness: matDesc.roughness,
         map,
         normalMap,
+        ...(matDesc.emissive
+          ? {
+              emissive: new THREE.Color().setRGB(
+                matDesc.emissive[0],
+                matDesc.emissive[1],
+                matDesc.emissive[2],
+              ),
+              emissiveIntensity: 1.0,
+            }
+          : {}),
       });
       materialMap.set(matDesc.id, mat);
       this.materials.push(mat);
@@ -296,6 +356,10 @@ export class ThreeAdapter implements EngineAdapter {
       instanced.instanceMatrix.array.set(batch.matrices);
       instanced.instanceMatrix.needsUpdate = true;
       instanced.computeBoundingSphere();
+      if (isShowcase) {
+        instanced.castShadow = Boolean(batch.castShadow);
+        instanced.receiveShadow = Boolean(batch.receiveShadow);
+      }
       instanced.matrixAutoUpdate = false;
       instanced.updateMatrix();
       scene.add(instanced);
@@ -313,6 +377,10 @@ export class ThreeAdapter implements EngineAdapter {
       instanced.instanceMatrix.array.set(batch.matrices);
       instanced.instanceMatrix.needsUpdate = true;
       instanced.frustumCulled = false;
+      if (isShowcase) {
+        instanced.castShadow = Boolean(batch.castShadow);
+        instanced.receiveShadow = Boolean(batch.receiveShadow);
+      }
       instanced.matrixAutoUpdate = false;
       instanced.updateMatrix();
       scene.add(instanced);
@@ -324,7 +392,11 @@ export class ThreeAdapter implements EngineAdapter {
     this.floodPass?.dispose();
     this.floodPass = null;
     if (sceneDesc.flood && this.backend === 'webgpu') {
-      const floodPass = new ThreeFloodPass(sceneDesc.flood, this.shaderMode);
+      const floodPass = new ThreeFloodPass(
+        sceneDesc.flood,
+        this.shaderMode,
+        sceneDesc.visualPreset,
+      );
       floodPass.mesh.visible = this.mode === 'flood-stress';
       scene.add(floodPass.mesh);
       this.floodPass = floodPass;
@@ -501,6 +573,8 @@ export class ThreeAdapter implements EngineAdapter {
     this.floodPass?.dispose();
     this.floodPass = null;
     this.forkliftMesh = null;
+    this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
     this.lastGpuComputeMs = Number.NaN;
     this.lastGpuRenderMs = Number.NaN;
 

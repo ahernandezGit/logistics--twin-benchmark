@@ -74,6 +74,7 @@ export async function runBenchmark(
       width: config.width,
       height: config.height,
       shaderMode: config.shaderMode,
+      visualPreset: config.visualPreset,
       engineOptions: config.engineOptions,
     });
     const adapterInitMs = performance.now() - initStart;

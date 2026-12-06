@@ -14,7 +14,7 @@
 
 <img src="./docs/media/flood-stress-demo.gif" alt="WebGPU Compute Flood Stress — 50,000 zero-copy GPU particles colliding with 120 PBR warehouse racks and 16 moving forklifts" width="100%" />
 
-*Live WebGPU capture (`flood-stress` mode): 50,000 zero-copy GPU compute particles colliding with a `64×16×64` static rack voxel grid and 16 patrolling forklifts across 120 PBR-textured warehouse racks (`5.16M` triangles).*
+*Live WebGPU capture (`flood-stress` · `showcase` preset): offline IBL, `2048×2048` PCF soft shadows, cutaway industrial warehouse shell, 120 PBR-textured racks, 16 patrolling forklifts, and 50,000 zero-copy Fresnel fluid droplets (`5.56M` triangles).*
 
 </div>
 
@@ -29,6 +29,7 @@ Most Web 3D benchmarks declare a single "FPS winner" on synthetic spinning cubes
 - **Zero-copy WebGPU Compute -> Render**: In `flood-stress` mode, particle positions stay strictly on the GPU (`StorageBuffer` -> instanced vertex shader) with zero CPU readbacks, supporting both **idiomatic** shaders (Three.js TSL vs. Babylon.js WGSL) and a **verbatim shared WGSL physics kernel** (`wgslFn` vs. `ComputeShader`).
 - **Honest GPU & CPU telemetry**: Non-blocking WebGPU `timestamp-query` measurements for `gpuComputeMs` and `gpuRenderMs` (reporting `N/A` if unsupported by hardware/driver — never estimated), alongside `P50` / `P95` / `P99` / `1% Low`, TTFF, and a `10×` mount/dispose memory leak test.
 - **100% self-contained (`0` external requests)**: All Meshopt, KTX2/Basis Universal, `glslang`, and `twgsl` decoders are vendored locally under `apps/web/public/vendor/` with `COOP`/`COEP` headers enabled.
+- **Dual Visual Presets (`baseline` vs. `showcase`)**: Keep pure, shadow-free baseline runs 100% reproducible, or switch to **`showcase`** (`&visual=showcase`) for offline procedural IBL, `2048×2048` PCF soft shadows, cutaway warehouse architecture (columns, safety curb, lane markings, high-bay LEDs), and glossy Fresnel/specular water droplets across both engines.
 - **Interactive Explore Mode**: Inspect any scenario live with mouse orbit, pan, zoom, and camera reset without contaminating deterministic benchmark runs.
 
 ---
@@ -125,6 +126,7 @@ Every configuration can be launched headlessly or shared directly via URL:
 /?engine=three|babylon
   &backend=webgpu|webgl2
   &mode=baseline|operation|flood-stress
+  &visual=baseline|showcase
   &shader=idiomatic|shared-wgsl
   &strategy=parametric|static-mesh
   &compression=raw|compressed

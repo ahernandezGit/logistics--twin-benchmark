@@ -10,6 +10,7 @@ import {
   type GeometryStrategy,
   type SceneMode,
   type ShaderMode,
+  type VisualPreset,
 } from '@ltb/core';
 import {
   createControlPanel,
@@ -41,6 +42,8 @@ function parseUrlConfig(): {
         : 'webgpu';
   const shaderMode: ShaderMode =
     params.get('shader') === 'shared-wgsl' ? 'shared-wgsl' : 'idiomatic';
+  const visualPreset: VisualPreset =
+    params.get('visual') === 'showcase' ? 'showcase' : 'baseline';
   const rawStrategy = params.get('strategy');
   const geometryStrategy: GeometryStrategy =
     rawStrategy === 'static-mesh' ? 'static-mesh' : 'parametric';
@@ -103,6 +106,7 @@ function parseUrlConfig(): {
       backend,
       sceneMode,
       shaderMode,
+      visualPreset,
       geometryStrategy,
       compression,
       rackCount,
@@ -133,6 +137,9 @@ function buildRunUrl(
   params.set('engine', config.engine);
   params.set('backend', config.backend);
   params.set('mode', config.sceneMode);
+  if (config.visualPreset === 'showcase') {
+    params.set('visual', 'showcase');
+  }
   if (config.sceneMode === 'flood-stress') {
     params.set('shader', config.shaderMode);
     params.set('particles', String(config.particleCount));

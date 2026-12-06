@@ -5,12 +5,14 @@ export type SceneMode = 'baseline' | 'operation' | 'flood-stress';
 export type GeometryStrategy = 'static-mesh' | 'parametric' | 'hybrid-splat';
 export type Compression = 'raw' | 'compressed';
 export type ShaderMode = 'idiomatic' | 'shared-wgsl';
+export type VisualPreset = 'baseline' | 'showcase';
 
 export interface BenchmarkConfig {
   engine: string;
   backend: Backend;
   sceneMode: SceneMode;
   shaderMode: ShaderMode;
+  visualPreset: VisualPreset;
   geometryStrategy: GeometryStrategy;
   compression: Compression;
   rackCount: number;
@@ -37,6 +39,7 @@ export interface AdapterInitOptions {
   width: number;
   height: number;
   shaderMode: ShaderMode;
+  visualPreset: VisualPreset;
   engineOptions: Record<string, boolean>;
 }
 

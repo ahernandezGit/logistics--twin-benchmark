@@ -112,5 +112,7 @@ export function reportFilename(report: BenchmarkReport): string {
     report.config.geometryStrategy === 'static-mesh'
       ? `-${report.config.compression}`
       : '';
-  return `ltb-${report.adapter.id}-${report.adapter.capabilities.backend}-${report.config.sceneMode}-${report.config.geometryStrategy}${compTag}-${isoSafe}.json`;
+  const visualTag =
+    report.config.visualPreset === 'showcase' ? '-showcase' : '';
+  return `ltb-${report.adapter.id}-${report.adapter.capabilities.backend}-${report.config.sceneMode}${visualTag}-${report.config.geometryStrategy}${compTag}-${isoSafe}.json`;
 }

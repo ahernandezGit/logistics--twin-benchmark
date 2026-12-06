@@ -139,7 +139,7 @@ export function createResultsView(root: HTMLElement, report: BenchmarkReport): v
   ]);
 
   addSection('Scene Ground Truth & Counters', [
-    ['Mode / Shader', `${report.config.sceneMode} / ${report.config.shaderMode}`],
+    ['Mode / Preset / Shader', `${report.config.sceneMode} / ${report.config.visualPreset} / ${report.config.shaderMode}`],
     ['Forklifts / Particles', `${fmtInt(report.config.forkliftCount)} / ${fmtInt(report.config.particleCount)}`],
     ['Instances (Ground Truth)', fmtInt(report.scene.instances)],
     ['Triangles (Ground Truth)', fmtInt(report.scene.triangles)],

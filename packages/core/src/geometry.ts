@@ -271,3 +271,78 @@ export function buildForklift(): GeometryData {
   ];
   return mergeGeometries(parts);
 }
+
+/**
+ * Generates a smooth low-poly water droplet (12 vertices, 20 triangles icosahedron)
+ * with outward unit vertex normals for glossy Fresnel/specular fluid shading.
+ */
+export function buildDroplet(radius = 0.11): GeometryData {
+  const t = (1 + Math.sqrt(5)) / 2;
+  const rawVerts: readonly [number, number, number][] = [
+    [-1, t, 0],
+    [1, t, 0],
+    [-1, -t, 0],
+    [1, -t, 0],
+    [0, -1, t],
+    [0, 1, t],
+    [0, -1, -t],
+    [0, 1, -t],
+    [t, 0, -1],
+    [t, 0, 1],
+    [-t, 0, -1],
+    [-t, 0, 1],
+  ];
+
+  const positions = new Float32Array(rawVerts.length * 3);
+  const normals = new Float32Array(rawVerts.length * 3);
+  const uvs = new Float32Array(rawVerts.length * 2);
+
+  for (let i = 0; i < rawVerts.length; i++) {
+    const [vx, vy, vz] = rawVerts[i]!;
+    const len = Math.hypot(vx, vy, vz);
+    const nx = vx / len;
+    const ny = vy / len;
+    const nz = vz / len;
+    positions[i * 3 + 0] = nx * radius;
+    positions[i * 3 + 1] = ny * radius;
+    positions[i * 3 + 2] = nz * radius;
+    normals[i * 3 + 0] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+    uvs[i * 2 + 0] = 0.5 + Math.atan2(nz, nx) / (2 * Math.PI);
+    uvs[i * 2 + 1] = 0.5 - Math.asin(ny) / Math.PI;
+  }
+
+  const indices = new Uint16Array([
+    0, 11, 5,   0, 5, 1,    0, 1, 7,    0, 7, 10,   0, 10, 11,
+    1, 5, 9,    5, 11, 4,   11, 10, 2,  10, 7, 6,   7, 1, 8,
+    3, 9, 4,    3, 4, 2,    3, 2, 6,    3, 6, 8,    3, 8, 9,
+    4, 9, 5,    2, 4, 11,   6, 2, 10,   8, 6, 7,    9, 8, 1,
+  ]);
+
+  return { positions, normals, uvs, indices };
+}
+
+/**
+ * Generates an industrial steel H-column with concrete base pedestal resting at y = 0.
+ */
+export function buildWarehouseColumn(height = 9.0): GeometryData {
+  const parts: GeometryData[] = [
+    // Concrete footing pedestal
+    buildBox([-0.34, 0.0, -0.34], [0.34, 0.65, 0.34]),
+    // Steel H-beam flanges + web
+    buildBox([-0.22, 0.65, -0.22], [0.22, height, -0.14]),
+    buildBox([-0.22, 0.65, 0.14], [0.22, height, 0.22]),
+    buildBox([-0.06, 0.65, -0.14], [0.06, height, 0.14]),
+    // Top roof bracket plate
+    buildBox([-0.32, height - 0.18, -0.32], [0.32, height, 0.32]),
+  ];
+  return mergeGeometries(parts);
+}
+
+/**
+ * Generates an overhead suspended high-bay LED luminaire (~1.4m x 0.14m x 0.45m).
+ */
+export function buildLightFixture(): GeometryData {
+  return buildBox([-0.7, -0.07, -0.22], [0.7, 0.07, 0.22]);
+}

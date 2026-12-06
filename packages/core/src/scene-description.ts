@@ -1,3 +1,5 @@
+import type { VisualPreset } from './contract';
+
 export interface GeometryData {
   positions: Float32Array<ArrayBuffer>;
   normals: Float32Array<ArrayBuffer>;
@@ -34,6 +36,8 @@ export interface MaterialDescriptor {
   id: string;
   /** Linear RGB in [0, 1]. */
   baseColor: [number, number, number];
+  /** Optional linear RGB emissive color for light fixtures. */
+  emissive?: [number, number, number];
   metalness: number;
   roughness: number;
   albedoTextureId?: string;
@@ -53,6 +57,8 @@ export interface InstanceBatch {
   /** Column-major 4x4 matrices (16 floats per instance, translation at +12..+14). */
   matrices: Float32Array<ArrayBuffer>;
   bounds: Bounds3;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
 }
 
 export interface CameraDescriptor {
@@ -95,6 +101,7 @@ export interface SceneStats {
 }
 
 export interface SceneDescription {
+  visualPreset: VisualPreset;
   meshes: MeshSource[];
   textures: TextureSource[];
   materials: MaterialDescriptor[];

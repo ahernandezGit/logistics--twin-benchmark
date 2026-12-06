@@ -15,12 +15,16 @@ import {
 import {
   BABYLON_FLOOD_COMPUTE_WGSL,
   buildBox,
+  buildDroplet,
   FLOOD_WORKGROUP_SIZE,
   type FloodSimulationDescriptor,
+  type VisualPreset,
 } from '@ltb/core';
 
 const VERTEX_SHADER_NAME = 'ltbFloodParticleVertexShader';
 const FRAGMENT_SHADER_NAME = 'ltbFloodParticlePixelShader';
+const DROPLET_VERTEX_SHADER_NAME = 'ltbFloodDropletVertexShader';
+const DROPLET_FRAGMENT_SHADER_NAME = 'ltbFloodDropletPixelShader';
 
 function ensureFloodShadersRegistered(): void {
   if (!ShaderStore.ShadersStoreWGSL[VERTEX_SHADER_NAME]) {
@@ -52,10 +56,64 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 }
 `;
   }
+
+  if (!ShaderStore.ShadersStoreWGSL[DROPLET_VERTEX_SHADER_NAME]) {
+    ShaderStore.ShadersStoreWGSL[DROPLET_VERTEX_SHADER_NAME] = /* wgsl */ `
+attribute position: vec3f;
+attribute normal: vec3f;
+attribute particlePos: vec4f;
+uniform worldViewProjection: mat4x4f;
+varying vFoam: f32;
+varying vNormal: vec3f;
+varying vWorldPos: vec3f;
+
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let worldPos = vertexInputs.position + vertexInputs.particlePos.xyz;
+  vertexOutputs.position = uniforms.worldViewProjection * vec4f(worldPos, 1.0);
+  vertexOutputs.vFoam = vertexInputs.particlePos.w;
+  vertexOutputs.vNormal = vertexInputs.normal;
+  vertexOutputs.vWorldPos = worldPos;
+}
+`;
+  }
+
+  if (!ShaderStore.ShadersStoreWGSL[DROPLET_FRAGMENT_SHADER_NAME]) {
+    ShaderStore.ShadersStoreWGSL[DROPLET_FRAGMENT_SHADER_NAME] = /* wgsl */ `
+uniform eyePos: vec3f;
+varying vFoam: f32;
+varying vNormal: vec3f;
+varying vWorldPos: vec3f;
+
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let N = normalize(input.vNormal);
+  let V = normalize(uniforms.eyePos - input.vWorldPos);
+  let L = normalize(vec3f(0.55, 0.82, 0.35));
+  let ndotl = max(dot(N, L), 0.0);
+  let H = normalize(L + V);
+  let spec = pow(max(dot(N, H), 0.0), 48.0);
+  let fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  let waterBase = mix(
+    vec3f(0.02, 0.24, 0.46),
+    vec3f(0.12, 0.62, 0.86),
+    clamp(input.vFoam * 1.1, 0.0, 1.0)
+  );
+  let foam = smoothstep(0.52, 0.95, input.vFoam);
+  let shaded = waterBase * (0.45 + ndotl * 0.55)
+    + vec3f(0.58, 0.85, 1.0) * (fresnel * 0.55)
+    + vec3f(1.0, 0.98, 0.92) * (spec * 0.9);
+  let col = mix(shaded, vec3f(0.93, 0.98, 1.0), foam * 0.85);
+  fragmentOutputs.color = vec4f(col, 1.0);
+}
+`;
+  }
 }
 
 export class BabylonFloodPass {
   readonly mesh: Mesh;
+  private readonly scene: Scene;
+  private readonly isShowcase: boolean;
   private readonly particleCount: number;
   private readonly maxObstacles: number;
   private readonly workgroupsX: number;
@@ -78,8 +136,11 @@ export class BabylonFloodPass {
     engine: WebGPUEngine,
     scene: Scene,
     desc: FloodSimulationDescriptor,
+    visualPreset: VisualPreset = 'baseline',
   ) {
     ensureFloodShadersRegistered();
+    this.scene = scene;
+    this.isShowcase = visualPreset === 'showcase';
 
     this.particleCount = desc.particleCount;
     this.maxObstacles = Math.max(1, desc.maxObstacles);
@@ -153,12 +214,14 @@ export class BabylonFloodPass {
     this.computeShader.setUniformBuffer('params', this.paramsUbo);
 
     const mesh = new Mesh('floodParticles', scene);
-    const box = buildBox([-0.07, -0.07, -0.07], [0.07, 0.07, 0.07]);
+    const geomData = this.isShowcase
+      ? buildDroplet(0.11)
+      : buildBox([-0.07, -0.07, -0.07], [0.07, 0.07, 0.07]);
     const vd = new VertexData();
-    vd.positions = box.positions;
-    vd.normals = box.normals;
-    vd.uvs = box.uvs;
-    vd.indices = box.indices;
+    vd.positions = geomData.positions;
+    vd.normals = geomData.normals;
+    vd.uvs = geomData.uvs;
+    vd.indices = geomData.indices;
     vd.applyToMesh(mesh, false);
 
     this.posVertexBuffer = new VertexBuffer(
@@ -182,18 +245,26 @@ export class BabylonFloodPass {
     mesh.alwaysSelectAsActiveMesh = true;
     mesh.freezeWorldMatrix();
 
+    const shaderKey = this.isShowcase ? 'ltbFloodDroplet' : 'ltbFloodParticle';
     this.material = new ShaderMaterial(
       'ltbFloodParticleMat',
       scene,
-      { vertex: 'ltbFloodParticle', fragment: 'ltbFloodParticle' },
+      { vertex: shaderKey, fragment: shaderKey },
       {
-        attributes: ['position', 'particlePos'],
-        uniforms: ['worldViewProjection'],
+        attributes: this.isShowcase
+          ? ['position', 'normal', 'particlePos']
+          : ['position', 'particlePos'],
+        uniforms: this.isShowcase
+          ? ['worldViewProjection', 'eyePos']
+          : ['worldViewProjection'],
         shaderLanguage: ShaderLanguage.WGSL,
         needAlphaBlending: false,
         needAlphaTesting: false,
       },
     );
+    if (this.isShowcase && scene.activeCamera) {
+      this.material.setVector3('eyePos', scene.activeCamera.position);
+    }
     this.material.backFaceCulling = true;
     mesh.material = this.material;
     this.mesh = mesh;
@@ -248,6 +319,9 @@ export class BabylonFloodPass {
     if (dirty && count > 0) {
       this.obstacleBuffer.set(obstacles.subarray(0, count * 4));
       this.obstacleStorage.update(this.obstacleBuffer);
+    }
+    if (this.isShowcase && this.scene.activeCamera) {
+      this.material.setVector3('eyePos', this.scene.activeCamera.position);
     }
   }
 

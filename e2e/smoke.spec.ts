@@ -209,4 +209,37 @@ test.describe('Logistics Twin Benchmark E2E (Chrome WebGPU)', () => {
     expect(state.status).toBe('done');
     expect(state.task).toBe('explore');
   });
+
+  test('Showcase visual preset renders IBL, shadows, warehouse shell, and fluid droplets across Three.js and Babylon.js with parity', async ({
+    page,
+  }) => {
+    await page.goto(
+      '/?engine=three&backend=webgpu&mode=flood-stress&visual=showcase&shader=shared-wgsl&strategy=static-mesh&compression=compressed&forklifts=8&particles=16384&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+    );
+    const threeShowcase = await waitForRunCompletion(page);
+    expect(threeShowcase.error).toBeNull();
+    expect(threeShowcase.status).toBe('done');
+    expect(threeShowcase.report).not.toBeNull();
+    expect(threeShowcase.report!.config.visualPreset).toBe('showcase');
+    expect(threeShowcase.report!.externalRequests).toEqual([]);
+    expect(threeShowcase.report!.engineCounters.drawCalls).toBeGreaterThanOrEqual(10);
+
+    await page.goto(
+      '/?engine=babylon&backend=webgpu&mode=flood-stress&visual=showcase&strategy=static-mesh&compression=compressed&forklifts=8&particles=16384&racks=80&seed=42&warmup=1&measure=2&autorun=1',
+    );
+    const babylonShowcase = await waitForRunCompletion(page);
+    expect(babylonShowcase.error).toBeNull();
+    expect(babylonShowcase.status).toBe('done');
+    expect(babylonShowcase.report).not.toBeNull();
+    expect(babylonShowcase.report!.config.visualPreset).toBe('showcase');
+    expect(babylonShowcase.report!.externalRequests).toEqual([]);
+    expect(babylonShowcase.report!.engineCounters.drawCalls).toBeGreaterThanOrEqual(10);
+
+    expect(babylonShowcase.report!.scene.instances).toBe(
+      threeShowcase.report!.scene.instances,
+    );
+    expect(babylonShowcase.report!.scene.triangles).toBe(
+      threeShowcase.report!.scene.triangles,
+    );
+  });
 });

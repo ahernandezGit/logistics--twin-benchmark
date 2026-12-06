@@ -97,4 +97,28 @@ describe('buildSceneDescription', () => {
     expect(computeTextureGpuBytes(pngTex)).toBe(Math.round(512 * 512 * 4 * (4 / 3)));
     expect(computeTextureGpuBytes(ktxTex)).toBe(Math.round(512 * 512 * 1 * (4 / 3)));
   });
+
+  it('adds cutaway warehouse architecture, shadow flags, and emissive fixtures in showcase preset', () => {
+    const layout = generateWarehouseLayout({ rackCount: 30, seed: 42 });
+    const procSources = buildProceduralMeshSources(layout);
+    const baseline = buildSceneDescription(
+      { geometryStrategy: 'parametric', compression: 'raw', visualPreset: 'baseline' },
+      layout,
+      procSources,
+    );
+    const showcase = buildSceneDescription(
+      { geometryStrategy: 'parametric', compression: 'raw', visualPreset: 'showcase' },
+      layout,
+      procSources,
+    );
+
+    expect(baseline.visualPreset).toBe('baseline');
+    expect(showcase.visualPreset).toBe('showcase');
+    expect(showcase.batches.length).toBeGreaterThan(baseline.batches.length);
+    expect(showcase.batches.some((b) => b.meshId === 'arch-column')).toBe(true);
+    expect(showcase.batches.some((b) => b.meshId === 'led-fixture')).toBe(true);
+    expect(showcase.batches.find((b) => b.meshId === 'floor')?.receiveShadow).toBe(true);
+    expect(showcase.batches.find((b) => b.meshId === 'floor')?.castShadow).toBe(false);
+    expect(showcase.materials.some((m) => m.id === 'led-emissive' && Boolean(m.emissive))).toBe(true);
+  });
 });

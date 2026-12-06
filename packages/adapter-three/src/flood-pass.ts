@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   abs,
+  cameraPosition,
   clamp,
   dot,
   float,
@@ -13,9 +14,13 @@ import {
   max,
   min,
   mix,
+  normalLocal,
+  normalize,
   positionLocal,
+  pow,
   select,
   sin,
+  smoothstep,
   storage,
   uint,
   uniform,
@@ -24,19 +29,21 @@ import {
   wgslFn,
 } from 'three/tsl';
 import {
+  buildDroplet,
   FLOOD_WORKGROUP_SIZE,
   WGSL_FLOOD_COLLIDE_OBSTACLE,
   WGSL_FLOOD_INTEGRATE_POS,
   WGSL_FLOOD_INTEGRATE_VEL,
   type FloodSimulationDescriptor,
   type ShaderMode,
+  type VisualPreset,
 } from '@ltb/core';
 
 export class ThreeFloodPass {
   readonly mesh: THREE.InstancedMesh;
   private readonly particleCount: number;
   private readonly maxObstacles: number;
-  private readonly particleGeom: THREE.BoxGeometry;
+  private readonly particleGeom: THREE.BufferGeometry;
   private readonly particleMat: THREE.MeshBasicNodeMaterial;
   private readonly obstacleArray: Float32Array;
   private readonly obstacleAttr: THREE.StorageBufferAttribute;
@@ -45,7 +52,11 @@ export class ThreeFloodPass {
   private readonly uObstacleCount = uniform(0, 'uint');
   private readonly computeNode: THREE.ComputeNode;
 
-  constructor(desc: FloodSimulationDescriptor, shaderMode: ShaderMode) {
+  constructor(
+    desc: FloodSimulationDescriptor,
+    shaderMode: ShaderMode,
+    visualPreset: VisualPreset = 'baseline',
+  ) {
     this.particleCount = desc.particleCount;
     this.maxObstacles = Math.max(1, desc.maxObstacles);
 
@@ -245,16 +256,54 @@ export class ThreeFloodPass {
 
     this.computeNode = stepFn().compute(this.particleCount, [FLOOD_WORKGROUP_SIZE]);
 
-    this.particleGeom = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    if (visualPreset === 'showcase') {
+      const droplet = buildDroplet(0.11);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(droplet.positions, 3));
+      geom.setAttribute('normal', new THREE.BufferAttribute(droplet.normals, 3));
+      geom.setAttribute('uv', new THREE.BufferAttribute(droplet.uvs, 2));
+      geom.setIndex(new THREE.BufferAttribute(droplet.indices, 1));
+      this.particleGeom = geom;
+    } else {
+      this.particleGeom = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    }
+
     this.particleMat = new THREE.MeshBasicNodeMaterial();
 
     const pNode = posReadStorage.element(instanceIndex);
-    this.particleMat.positionNode = positionLocal.add(pNode.xyz);
-    this.particleMat.colorNode = mix(
-      vec3(0.06, 0.44, 0.86),
-      vec3(0.88, 0.97, 1.0),
-      pNode.w,
-    );
+    const worldPos = positionLocal.add(pNode.xyz);
+    this.particleMat.positionNode = worldPos;
+
+    if (visualPreset === 'showcase') {
+      const N = normalize(normalLocal);
+      const V = normalize(cameraPosition.sub(worldPos));
+      const L = normalize(vec3(0.55, 0.82, 0.35));
+      const ndotl = max(dot(N, L), 0.0);
+      const H = normalize(L.add(V));
+      const spec = pow(max(dot(N, H), 0.0), 48.0);
+      const fresnel = pow(float(1.0).sub(max(dot(N, V), 0.0)), 3.0);
+      const waterBase = mix(
+        vec3(0.02, 0.24, 0.46),
+        vec3(0.12, 0.62, 0.86),
+        clamp(pNode.w.mul(1.1), 0.0, 1.0),
+      );
+      const foam = smoothstep(0.52, 0.95, pNode.w);
+      const shaded = waterBase
+        .mul(float(0.45).add(ndotl.mul(0.55)))
+        .add(vec3(0.58, 0.85, 1.0).mul(fresnel.mul(0.55)))
+        .add(vec3(1.0, 0.98, 0.92).mul(spec.mul(0.9)));
+      this.particleMat.colorNode = mix(
+        shaded,
+        vec3(0.93, 0.98, 1.0),
+        foam.mul(0.85),
+      );
+    } else {
+      this.particleMat.colorNode = mix(
+        vec3(0.06, 0.44, 0.86),
+        vec3(0.88, 0.97, 1.0),
+        pNode.w,
+      );
+    }
 
     this.mesh = new THREE.InstancedMesh(
       this.particleGeom,

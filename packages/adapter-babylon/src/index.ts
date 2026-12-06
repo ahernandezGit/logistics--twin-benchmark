@@ -1,6 +1,7 @@
 import {
   Color3,
   Color4,
+  Constants,
   DirectionalLight,
   Engine,
   EngineInstrumentation,
@@ -11,8 +12,10 @@ import {
   Mesh,
   MeshoptCompression,
   PBRMetallicRoughnessMaterial,
+  RawCubeTexture,
   Scene,
   SceneInstrumentation,
+  ShadowGenerator,
   Texture,
   Vector3,
   VertexData,
@@ -45,6 +48,79 @@ async function detectTimestampQuery(backend: Backend): Promise<boolean> {
   }
 }
 
+/**
+ * Generates an offline procedural industrial studio cubemap (64x64x6 RGBA)
+ * for metallic PBR IBL reflections with zero external network requests.
+ */
+function createProceduralWarehouseEnvTexture(scene: Scene): RawCubeTexture {
+  const size = 64;
+  const faces: Uint8Array[] = [];
+
+  // Face order: +X, -X, +Y (ceiling/skylights), -Y (floor bounce), +Z, -Z
+  for (let face = 0; face < 6; face++) {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      const v = y / (size - 1); // 0 = top, 1 = bottom
+      for (let x = 0; x < size; x++) {
+        const u = x / (size - 1);
+        let r: number;
+        let g: number;
+        let b: number;
+
+        if (face === 2) {
+          // +Y: bright industrial ceiling with skylight strips
+          const strip =
+            Math.abs(((u * 4) % 1) - 0.5) < 0.22 &&
+            Math.abs(v - 0.5) < 0.38;
+          if (strip) {
+            r = 1.0;
+            g = 0.98;
+            b = 0.95;
+          } else {
+            r = 0.42;
+            g = 0.5;
+            b = 0.62;
+          }
+        } else if (face === 3) {
+          // -Y: warm concrete floor bounce
+          r = 0.24;
+          g = 0.23;
+          b = 0.22;
+        } else {
+          // Side walls: smooth top-to-bottom industrial twilight gradient + clerestory band
+          const sky = Math.max(0, 1 - v);
+          r = 0.16 + sky * 0.45;
+          g = 0.2 + sky * 0.5;
+          b = 0.26 + sky * 0.58;
+          if (v > 0.18 && v < 0.32) {
+            r = Math.min(1, r + 0.35);
+            g = Math.min(1, g + 0.36);
+            b = Math.min(1, b + 0.38);
+          }
+        }
+
+        const idx = (y * size + x) * 4;
+        data[idx + 0] = Math.round(Math.min(1, Math.max(0, r)) * 255);
+        data[idx + 1] = Math.round(Math.min(1, Math.max(0, g)) * 255);
+        data[idx + 2] = Math.round(Math.min(1, Math.max(0, b)) * 255);
+        data[idx + 3] = 255;
+      }
+    }
+    faces.push(data);
+  }
+
+  return new RawCubeTexture(
+    scene,
+    faces,
+    size,
+    Constants.TEXTUREFORMAT_RGBA,
+    Constants.TEXTURETYPE_UNSIGNED_BYTE,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  );
+}
+
 export class BabylonAdapter implements EngineAdapter {
   readonly id = 'babylon';
   readonly name = 'Babylon.js';
@@ -63,6 +139,8 @@ export class BabylonAdapter implements EngineAdapter {
   private forkliftMesh: Mesh | null = null;
   private forkliftMatrixBuffer: Float32Array | null = null;
   private floodPass: BabylonFloodPass | null = null;
+  private envTexture: RawCubeTexture | null = null;
+  private shadowGenerator: ShadowGenerator | null = null;
   private readonly cameraTargetTmp = new Vector3();
 
   async init(
@@ -193,11 +271,29 @@ export class BabylonAdapter implements EngineAdapter {
       throw new Error('BabylonAdapter.init() must be called before loadScene()');
     }
 
+    const isShowcase = sceneDesc.visualPreset === 'showcase';
     const scene = new Scene(this.engine);
     // Mandatory parity with @ltb/core right-handed Y-up coordinate system
     scene.useRightHandedSystem = true;
-    scene.clearColor = new Color4(0.059, 0.09, 0.165, 1);
+    scene.clearColor = isShowcase
+      ? new Color4(0.086, 0.125, 0.2, 1)
+      : new Color4(0.059, 0.09, 0.165, 1);
     scene.skipPointerMovePicking = true;
+
+    this.envTexture?.dispose();
+    this.envTexture = null;
+    this.shadowGenerator?.dispose();
+    this.shadowGenerator = null;
+
+    if (isShowcase) {
+      scene.fogMode = Scene.FOGMODE_EXP2;
+      scene.fogColor = new Color3(0.086, 0.125, 0.2);
+      scene.fogDensity = 0.0042;
+      const envTex = createProceduralWarehouseEnvTexture(scene);
+      scene.environmentTexture = envTex;
+      scene.environmentIntensity = 1.15;
+      this.envTexture = envTex;
+    }
 
     const camDesc = sceneDesc.camera;
     const camera = new FreeCamera(
@@ -217,11 +313,27 @@ export class BabylonAdapter implements EngineAdapter {
     const sunDir = new Vector3(-sx, -sy, -sz).normalize();
     const sun = new DirectionalLight('sun', sunDir, scene);
     sun.intensity = sceneDesc.lighting.sunIntensity;
+    if (isShowcase) {
+      const refBounds = sceneDesc.batches[0]?.bounds;
+      const centerX = refBounds ? (refBounds.min[0] + refBounds.max[0]) / 2 : 0;
+      const centerZ = refBounds ? (refBounds.min[2] + refBounds.max[2]) / 2 : 0;
+      sun.diffuse = new Color3(1.0, 0.96, 0.9);
+      sun.position = new Vector3(centerX + sx * 70, sy * 70, centerZ + sz * 70);
+      sun.autoCalcShadowZBounds = true;
+      const sg = new ShadowGenerator(2048, sun);
+      sg.usePercentageCloserFiltering = true;
+      sg.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+      sg.bias = 0.0005;
+      sg.normalBias = 0.02;
+      this.shadowGenerator = sg;
+    }
 
     const hemi = new HemisphericLight('ambient', new Vector3(0, 1, 0), scene);
     hemi.intensity = sceneDesc.lighting.ambientIntensity;
     hemi.diffuse = new Color3(0.88, 0.91, 0.96);
-    hemi.groundColor = new Color3(0.2, 0.25, 0.33);
+    hemi.groundColor = isShowcase
+      ? new Color3(0.15, 0.2, 0.27)
+      : new Color3(0.2, 0.25, 0.33);
 
     const blobUrls: string[] = [];
     const textureMap = new Map<string, Texture>();
@@ -247,6 +359,13 @@ export class BabylonAdapter implements EngineAdapter {
       );
       mat.metallic = matDesc.metalness;
       mat.roughness = matDesc.roughness;
+      if (matDesc.emissive) {
+        mat.emissiveColor = new Color3(
+          matDesc.emissive[0],
+          matDesc.emissive[1],
+          matDesc.emissive[2],
+        );
+      }
 
       const baseTex = matDesc.albedoTextureId
         ? textureMap.get(matDesc.albedoTextureId) ?? null
@@ -311,6 +430,12 @@ export class BabylonAdapter implements EngineAdapter {
       mesh.material = mat;
       mesh.thinInstanceSetBuffer('matrix', batch.matrices, 16, true);
       mesh.thinInstanceRefreshBoundingInfo(true);
+      if (isShowcase) {
+        mesh.receiveShadows = Boolean(batch.receiveShadow);
+        if (batch.castShadow && this.shadowGenerator) {
+          this.shadowGenerator.addShadowCaster(mesh, false);
+        }
+      }
       mesh.freezeWorldMatrix();
     }
 
@@ -330,6 +455,12 @@ export class BabylonAdapter implements EngineAdapter {
       mesh.thinInstanceSetBuffer('matrix', matrixBuf, 16, false);
       mesh.thinInstanceRefreshBoundingInfo(true);
       mesh.alwaysSelectAsActiveMesh = true;
+      if (isShowcase) {
+        mesh.receiveShadows = Boolean(batch.receiveShadow);
+        if (batch.castShadow && this.shadowGenerator) {
+          this.shadowGenerator.addShadowCaster(mesh, false);
+        }
+      }
       mesh.freezeWorldMatrix();
       if (batch.meshId === 'forklift' || !this.forkliftMesh) {
         this.forkliftMesh = mesh;
@@ -344,6 +475,7 @@ export class BabylonAdapter implements EngineAdapter {
         this.webgpuEngine,
         scene,
         sceneDesc.flood,
+        sceneDesc.visualPreset,
       );
       // Keep enabled during whenReadyAsync() so WGSL particle material compiles during compileMs
       floodPass.setEnabled(true);
@@ -527,6 +659,10 @@ export class BabylonAdapter implements EngineAdapter {
     this.floodPass = null;
     this.forkliftMesh = null;
     this.forkliftMatrixBuffer = null;
+    this.shadowGenerator?.dispose();
+    this.shadowGenerator = null;
+    this.envTexture?.dispose();
+    this.envTexture = null;
 
     this.engineInstrumentation?.dispose();
     this.engineInstrumentation = null;
